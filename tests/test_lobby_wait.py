@@ -193,3 +193,94 @@ def test_dashboard_writes_an_apply_request_only_while_the_agent_waits_for_one(tm
     req = json.loads((tmp_path / "lobby_request.json").read_text(encoding="utf-8"))
     assert req["op"] == "apply" and req["room_type"] == 0 and req["at"] > 0
     assert read_lobby(cfg)["apply_pending"] == 0
+
+
+# --- the match ends WHILE the agent runs: a reconnect must not replay the old server ---
+
+class _LobbyClient:
+    def __init__(self, rooms):
+        self.rooms, self.calls = rooms, []
+
+    def reconnect(self, timeout=15):
+        self.calls.append(("reconnect",))
+
+    def request(self, route, params=None, timeout=15, **kw):
+        self.calls.append((route, params))
+        if route == "lobby/HD_GetRoomStateInfos":
+            return self.rooms
+        if route == "lobby/HD_GetTeamInfo":
+            return {"teamInfo": {"cancelApplySurplusTime": -1}}
+        return {}
+
+
+def _session(rooms, sid=1001):
+    from nta_agent.io.api.client import ServerConfig
+    from nta_agent.io.api.session import GameSession
+    s = GameSession(server=ServerConfig(host="x"))
+    s.client = _LobbyClient(rooms)
+    s.login = lambda **k: {}
+    s._sid, s._in_game = sid, True
+    return s
+
+
+def test_recover_raises_no_match_when_the_season_is_over():
+    import pytest
+
+    from nta_agent.io.api.session import NoMatchError
+    s = _session({"states": [{"roomType": 2, "time": RANKED_OPEN_MS}], "canPlayRoomTypes": [2, 0]})
+    with pytest.raises(NoMatchError) as ei:
+        s.recover()
+    assert ei.value.session is s
+    assert not [c for c in s.client.calls if c[0] == "game/HD_Entry"]   # old server not replayed
+
+
+def test_recover_reenters_the_same_match_as_a_reconnect():
+    s = _session({"playSid": 1001})
+    s.recover()
+    entry = [c for c in s.client.calls if c[0] == "game/HD_Entry"]
+    assert entry and entry[0][1]["sid"] == 1001 and entry[0][1]["isReconnect"] is True
+
+
+def test_recover_enters_a_new_match_fresh():
+    s = _session({"playSid": 2002})
+    s.recover()
+    entry = [c for c in s.client.calls if c[0] == "game/HD_Entry"]
+    assert entry[0][1]["sid"] == 2002 and entry[0][1]["isReconnect"] is False
+
+
+def test_the_agent_loop_lets_a_match_end_through_to_the_runner():
+    import pytest
+
+    from nta_agent.execution.agent import Agent
+    from nta_agent.io.api.client import NotConnected
+    from nta_agent.io.api.session import NoMatchError
+
+    class S:
+        state = None
+        last_activity = None
+
+        def sync(self):
+            raise NotConnected("dropped")       # the game server went away...
+
+        def recover(self, timeout=15):
+            raise NoMatchError(self, {}, {})     # ...because the match is over
+
+    class Eng:
+        on_error = None
+
+        def tick(self, *a):
+            return []
+    a = Agent(S(), Eng())
+    with pytest.raises(NoMatchError):
+        a.run(ticks=3, interval=0)
+
+
+def test_main_starts_over_after_a_match_ends(monkeypatch):
+    import nta_agent.__main__ as m
+    calls = []
+    results = iter([True, True, False])
+    monkeypatch.setattr(m.runner, "run", lambda cfg, ticks=0: calls.append(ticks) or next(results))
+    monkeypatch.setattr(m.RuntimeConfig, "from_env", classmethod(lambda cls: object()))
+    monkeypatch.setattr("nta_agent.env.load_dotenv", lambda *a, **k: None)
+    assert m.main([]) == 0
+    assert len(calls) == 3
