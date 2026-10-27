@@ -23,7 +23,9 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"config error: {e}\n")
         return 2
     try:
-        runner.run(cfg, ticks=ticks)
+        # a match that ends mid-run returns True: start over (wait for the next match)
+        while runner.run(cfg, ticks=ticks) is True and not ticks:
+            pass
     except TokenChainBroken:
         sys.stderr.write("fatal: account token chain broken and refresh failed\n")
         return 1

@@ -473,9 +473,15 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     _awake = KeepAwake(enabled=bool(getattr(cfg, "keep_awake", True)))
     if _awake.start():
         log.append("keep_awake", "on")   # the PC will not idle-sleep while the agent runs
+    from nta_agent.io.api.session import NoMatchError
+    match_over = False
     try:
         agent.run(ticks=ticks, interval=cfg.interval, on_tick=on_tick,
                   control=lambda: read_mode(cfg.control_path))
+    except NoMatchError:
+        # the match ended under us (season over): start over — wait for the next match
+        match_over = True
+        log.append("match_over")
     except KeyboardInterrupt:
         log.append("interrupted")
     except Exception as e:  # last-resort: record why the loop died before re-raising
@@ -487,3 +493,4 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         _safe(write_snapshot, session.state, cfg.snapshot_path)
         log.append("error_summary", errlog.summary())  # morning-friendly roll-up
         session.close()
+    return match_over

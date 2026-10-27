@@ -185,6 +185,7 @@ class GameSession:
         distinct_id: str = "",
         lang: str = "vi",
         version: str | None = None,
+        rooms: dict | None = None,
     ) -> dict:
         """Enter the assigned match server and load state into self.state.
 
@@ -199,11 +200,11 @@ class GameSession:
         if sid is None:
             rooms = self.client.request("lobby/HD_GetRoomStateInfos", {})
             sid = rooms.get("playSid") or rooms.get("allotPlaySid") or 0
-            # current mode = the active room state (state==2); roomType 0=free 1=newbie 2=ranked
-            for stt in rooms.get("states") or []:
-                if isinstance(stt, dict) and stt.get("state") == 2:
-                    room_type = int(stt.get("roomType", 0) or 0)
-                    break
+        # current mode = the active room state (state==2); roomType 0=free 1=newbie 2=ranked
+        for stt in (rooms or {}).get("states") or []:
+            if isinstance(stt, dict) and stt.get("state") == 2:
+                room_type = int(stt.get("roomType", 0) or 0)
+                break
         if not sid:
             # between matches (the season ended; the one applied to opens later): hand the
             # lobby picture to the caller, who waits instead of crashing
@@ -240,7 +241,19 @@ class GameSession:
         self.client.reconnect(timeout=timeout)
         self.login(distinct_id=self._distinct_id, timeout=timeout)
         if self._sid is not None:
-            self.enter_game(sid=self._sid, distinct_id=self._distinct_id)
+            # ask again instead of replaying the old server: the match may have ended
+            # (season over -> NoMatchError, the runner waits) or a new one may have begun
+            rooms = self.client.request("lobby/HD_GetRoomStateInfos", {})
+            sid = int(rooms.get("playSid") or rooms.get("allotPlaySid") or 0)
+            if not sid:
+                try:
+                    team = self.client.request("lobby/HD_GetTeamInfo", {})
+                except Exception:
+                    team = {}
+                raise NoMatchError(self, rooms, team)
+            if sid != self._sid:
+                self._in_game = False  # a new match: a fresh entry, not a reconnect
+            self.enter_game(sid=sid, distinct_id=self._distinct_id, rooms=rooms)
         return True
 
     # ---- convenience passthrough ---------------------------------------- #
