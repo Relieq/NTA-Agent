@@ -88,3 +88,72 @@ def test_login_tries_the_refresher_twice(monkeypatch):
     calls = []
     s.token_refresher = lambda: calls.append(1) or True
     assert s.login() == {"ok": 1} and len(calls) == 2
+
+
+# --- the OAuth tap waits for the login screen (live 2026-11-02: right after a cold
+#     emulator start the fixed 16 s wait tapped the loading screen and the refresh failed) ---
+from PIL import Image  # noqa: E402
+
+from nta_agent.io import bootstrap  # noqa: E402
+
+
+def _login_screen():
+    im = Image.new("RGB", (900, 1600), (90, 186, 231))
+    for y, c in ((973, (99, 150, 231)), (1087, (0, 0, 0)), (1200, (74, 105, 189))):
+        for x in range(215, 686):
+            for dy in range(-30, 31):
+                im.putpixel((x, y + dy), c)
+    return im
+
+
+def _loading_screen():
+    return Image.new("RGB", (900, 1600), (230, 240, 250))
+
+
+def test_recognises_the_login_screen_only():
+    assert bootstrap.login_screen_visible(_login_screen()) is True
+    assert bootstrap.login_screen_visible(_loading_screen()) is False
+    assert bootstrap.login_screen_visible(Image.new("RGB", (1600, 900))) is False   # wrong orientation
+
+
+class OAuthDM(FakeDM):
+    """Shows `loading` screens first, then the login screen; the token changes after the tap."""
+    def __init__(self, loading: int):
+        super().__init__("old" * 22)
+        self.loading, self.events = loading, []
+
+    def shell(self, cmd, timeout=30):
+        self.events.append(("shell", cmd))
+        return ""
+
+    def launch_game(self):
+        self.events.append(("launch",))
+
+    def screencap(self, retries=2):
+        self.events.append(("cap",))
+        if self.loading > 0:
+            self.loading -= 1
+            return _loading_screen()
+        return _login_screen()
+
+    def tap(self, x, y):
+        self.events.append(("tap", x, y))
+        self.token = "new" * 22
+
+
+def test_taps_google_only_once_the_login_screen_is_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(bootstrap.time, "sleep", lambda s: None)
+    dm = OAuthDM(loading=5)
+    tok = bootstrap.refresh_token_via_app(dm, tmp_path / "t.txt")
+    assert tok == "new" * 22
+    kinds = [e[0] for e in dm.events]
+    assert kinds.index("tap") > 5 and kinds[:kinds.index("tap")].count("cap") == 6
+
+
+def test_still_taps_when_the_screen_never_matches(tmp_path, monkeypatch):
+    t = {"now": 0.0}
+    monkeypatch.setattr(bootstrap.time, "sleep", lambda s: t.__setitem__("now", t["now"] + s))
+    monkeypatch.setattr(bootstrap.time, "time", lambda: t["now"])
+    dm = OAuthDM(loading=10 ** 6)
+    bootstrap.refresh_token_via_app(dm, tmp_path / "t.txt")
+    assert any(e[0] == "tap" for e in dm.events)          # fallback: the old blind tap

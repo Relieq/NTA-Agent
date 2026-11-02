@@ -25,6 +25,9 @@ class AdbError(RuntimeError):
     """Raised when an adb command fails after retries."""
 
 
+GAME_ACTIVITY = "org.cocos2dx.javascript.AppActivity"  # the game's launcher activity
+
+
 @dataclass
 class DeviceManager:
     settings: Settings
@@ -190,4 +193,13 @@ class DeviceManager:
         return self.settings.game_package in self.current_focus()
 
     def launch_game(self) -> None:
-        self.shell(f"monkey -p {self.settings.game_package} -c android.intent.category.LAUNCHER 1")
+        # `am start` first: LDPlayer 14 (Android 14) has no `monkey` (live 2026-11-02 the
+        # token refresh died here); monkey stays as the fallback if the activity is renamed
+        pkg = self.settings.game_package
+        out = ""
+        try:
+            out = self.shell(f"am start -n {pkg}/{GAME_ACTIVITY}")
+        except AdbError:
+            out = "Error"
+        if "Error" in out:
+            self.shell(f"monkey -p {pkg} -c android.intent.category.LAUNCHER 1")

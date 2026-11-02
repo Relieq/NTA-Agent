@@ -25,6 +25,22 @@ from nta_agent.io.adb import DeviceManager
 PACKAGE = "twgame.global.acers"
 TOKEN_KEY = "slg_account_token"
 GOOGLE_BUTTON_XY = (450, 1200)  # LDPlayer 900x1600 login screen
+# the login screen's three buttons (Facebook / Apple / Google), sampled on 4.5.2 (900x1600)
+_LOGIN_PROBES = (((300, 973), (99, 150, 231)), ((600, 973), (99, 150, 231)),
+                 ((300, 1087), (0, 0, 0)), ((600, 1087), (0, 0, 0)),
+                 ((300, 1200), (74, 105, 189)), ((600, 1200), (74, 105, 189)))
+
+
+def login_screen_visible(img, tol: int = 30) -> bool:
+    """True when the screenshot shows the login screen (the OAuth buttons are up)."""
+    try:
+        if img.size != (900, 1600):
+            return False
+        rgb = img.convert("RGB")
+        return all(all(abs(a - b) <= tol for a, b in zip(rgb.getpixel(xy), want))
+                   for xy, want in _LOGIN_PROBES)
+    except Exception:
+        return False
 
 
 def read_account_token(dm: DeviceManager, package: str = PACKAGE) -> str:
@@ -51,7 +67,7 @@ def refresh_token_via_app(
     *,
     package: str = PACKAGE,
     google_xy: tuple[int, int] = GOOGLE_BUTTON_XY,
-    boot_wait: float = 16.0,
+    boot_wait: float = 90.0,
     login_wait: float = 22.0,
     freeze: bool = True,
 ) -> str:
@@ -68,8 +84,18 @@ def refresh_token_via_app(
 
     dm.shell(f"am force-stop {package}")
     dm.launch_game()
-    time.sleep(boot_wait)
-    # A spent token drops the app to the login screen; tap the OAuth button.
+    # A spent token drops the app to the login screen; tap the OAuth button once it is
+    # up (a cold emulator needs far more than a fixed wait — live 2026-11-02 the tap hit
+    # the loading screen). Never seen within ``boot_wait``: tap anyway, as before.
+    end = time.time() + boot_wait
+    while time.time() < end:
+        time.sleep(2)
+        try:
+            if login_screen_visible(dm.screencap()):
+                time.sleep(1)  # let the buttons settle
+                break
+        except Exception:
+            pass
     dm.tap(*google_xy)
 
     deadline = time.time() + login_wait
