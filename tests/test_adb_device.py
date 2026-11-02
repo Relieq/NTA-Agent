@@ -45,3 +45,31 @@ def test_adb_runs_from_its_own_folder(monkeypatch):
     dm = adbmod.DeviceManager(settings=Settings(adb_path=r"C:\LD\adb.exe", serial="emulator-5554"))
     dm.devices()
     assert seen == [r"C:\LD"]
+
+
+def test_launch_game_uses_am_start_not_monkey():
+    # live 2026-11-02: LDPlayer 14 (Android 14) has no `monkey` -> the token refresh died
+    # at "open the game" and the agent could not log in again by itself
+    from nta_agent.config import Settings
+    from nta_agent.io.adb import AdbError
+
+    class DM(DeviceManager):
+        def __init__(self, fail_am=False):
+            super().__init__(settings=Settings(adb_path="adb", serial="emulator-5554"))
+            self.cmds, self.fail_am = [], fail_am
+
+        def shell(self, command, timeout=30):
+            self.cmds.append(command)
+            if command.startswith("monkey"):
+                raise AdbError("monkey: inaccessible or not found")
+            if self.fail_am and command.startswith("am start"):
+                return "Error: Activity class does not exist."
+            return "Starting: Intent"
+
+    d = DM()
+    d.launch_game()
+    assert d.cmds == ["am start -n twgame.global.acers/org.cocos2dx.javascript.AppActivity"]
+    d2 = DM(fail_am=True)          # activity renamed in some build: fall back to monkey
+    with pytest.raises(AdbError):
+        d2.launch_game()
+    assert d2.cmds[-1].startswith("monkey")
