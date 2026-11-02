@@ -92,9 +92,9 @@ def test_login_tries_the_refresher_twice(monkeypatch):
 
 # --- the OAuth tap waits for the login screen (live 2026-11-02: right after a cold
 #     emulator start the fixed 16 s wait tapped the loading screen and the refresh failed) ---
-from PIL import Image  # noqa: E402
+from PIL import Image
 
-from nta_agent.io import bootstrap  # noqa: E402
+from nta_agent.io import bootstrap
 
 
 def _login_screen():
