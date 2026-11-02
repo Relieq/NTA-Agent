@@ -90,8 +90,8 @@ def test_login_tries_the_refresher_twice(monkeypatch):
     assert s.login() == {"ok": 1} and len(calls) == 2
 
 
-# --- the OAuth tap waits for the login screen (live 2026-11-02: right after a cold
-#     emulator start the fixed 16 s wait tapped the loading screen and the refresh failed) ---
+# --- the OAuth tap waits for the login screen instead of a fixed 16 s (a cold emulator start
+#     can be slower; the 2026-11-02 refresh failure itself was the missing `monkey`) ---
 from PIL import Image
 
 from nta_agent.io import bootstrap
