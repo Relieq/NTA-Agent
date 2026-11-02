@@ -85,8 +85,8 @@ def refresh_token_via_app(
     dm.shell(f"am force-stop {package}")
     dm.launch_game()
     # A spent token drops the app to the login screen; tap the OAuth button once it is
-    # up (a cold emulator needs far more than a fixed wait — live 2026-11-02 the tap hit
-    # the loading screen). Never seen within ``boot_wait``: tap anyway, as before.
+    # up rather than after a fixed wait (a cold emulator can be slow). Never seen within
+    # ``boot_wait``: tap anyway, as before.
     end = time.time() + boot_wait
     while time.time() < end:
         time.sleep(2)
