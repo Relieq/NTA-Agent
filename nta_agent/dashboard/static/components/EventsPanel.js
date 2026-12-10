@@ -1,7 +1,16 @@
 import { getJSON, usePolling, hms } from "../api.js";
 const { ref } = window.Vue;
 function fmt(d){ return d==null? "" : (typeof d==="object" ? (d.reason||d.rationale||JSON.stringify(d)) : String(d)); }
+// end-of-run error roll-up: one readable line (counts per ecode/kind), not the raw JSON + tracebacks
+function errSummary(d){
+ if(!d || !d.total) return "tổng kết phiên chạy · không có lỗi";
+ const top=(o)=>Object.entries(o||{}).sort((a,b)=>b[1]-a[1]).slice(0,4)
+  .map(([k,n])=>`${k.replace(/:$/,"")} ×${n}`).join(", ");
+ return `tổng kết phiên chạy · ${d.total} lỗi`+(top(d.by_ecode)?` — mã lỗi: ${top(d.by_ecode)}`:"")
+  +` — loại: ${top(d.by_kind)} (chi tiết + traceback: sổ lỗi errors.jsonl)`;
+}
 function line(e){
+ if(e.kind==="error_summary") return errSummary(e.detail);
  return e.kind==="tick"
   ? ("tick "+e.i+" · "+((e.fired||[]).join(", ")||"—"))
   : (e.kind+(e.detail?(" · "+fmt(e.detail)):""));
