@@ -232,15 +232,23 @@ def apply_update_output(state: GameState, out: dict[str, Any]) -> None:
     """
     import time as _time
     r = state.resources
+    # Bring EVERY resource up to now first (keeping its fractional carry): a push names
+    # only some resources, and the others must not lose the production they accrued.
+    now = _time.time()
+    accrue_output(state, now)
     flags = out.get("flags")
     allowed = set(flags) if isinstance(flags, list) and flags else None
 
     def ok(name: str) -> bool:
         return name in out and (allowed is None or _OUTPUT_FLAG[name] in allowed)
 
+    frac = getattr(state, "_output_frac", None)
+    if not isinstance(frac, dict):
+        frac = state._output_frac = {}
     for name in ("cereal", "timber", "stone"):
         if ok(name):  # OutPutInfo {value, opHour}
             setattr(r, name, _res_value(out[name]))
+            frac.pop(name, None)  # the pushed value includes its production so far
             # keep the production rate current (opHour rises when a producer levels)
             if isinstance(out[name], dict) and "opHour" in out[name]:
                 state.production[name] = int(out[name].get("opHour", 0) or 0)
@@ -251,11 +259,11 @@ def apply_update_output(state: GameState, out: dict[str, Any]) -> None:
     for name, attr in (("granaryCap", "granary_cap"), ("warehouseCap", "warehouse_cap")):
         if ok(name) and isinstance(out[name], (int, float)):
             setattr(state, attr, int(out[name]))
-    # A push carries the authoritative value; restart local accrual from it so we
-    # don't double-add the production it already includes (and drop any carried
-    # fractional remainder, which belonged to the pre-push base).
-    state._output_at = _time.time()
-    state._output_frac = {}
+    # A pushed value is authoritative and already includes its production: accrual
+    # restarts from now for it (its carry was dropped above). Resources the push did NOT
+    # name keep their carry — wiping all of them on every stone-only push (~20 s) froze
+    # timber (178/h ≈ 0.25 per tick never reached 1) for 5 hours (2026-12-10).
+    state._output_at = now
 
 
 def accrue_output(state: GameState, now: float | None = None) -> None:
@@ -285,17 +293,20 @@ def accrue_output(state: GameState, now: float | None = None) -> None:
         frac = state._output_frac = {}
     for name in ("cereal", "timber", "stone"):
         op = int(prod.get(name, 0) or 0)
-        if op <= 0:
+        if op == 0:
             continue
         frac[name] = frac.get(name, 0.0) + op * dt_h
-        add = int(frac[name])
-        if add <= 0:
+        add = int(frac[name])  # toward zero: a negative rate (cereal upkeep) drains
+        if add == 0:
             continue
         frac[name] -= add
         cap = int(caps.get(name) or 0)
         newv = getattr(r, name, 0) + add
         if cap and newv >= cap:
             newv = cap
+            frac[name] = 0.0
+        if newv <= 0:
+            newv = 0
             frac[name] = 0.0
         setattr(r, name, newv)
 
