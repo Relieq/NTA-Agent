@@ -83,3 +83,18 @@ def test_not_explicit_when_a_source_is_not_an_army_name():
     assert explicit_renames("Đội 7 -> Đội 8", ARMIES) is None
     assert explicit_renames("Đội 2-9 thành Đội 3-10", ARMIES) is None   # 6..9 don't exist
     assert explicit_renames("dồn lính cho Đội 2", ARMIES) is None
+
+
+def test_missing_spelled_source_is_reported():
+    """'Đội 2' no longer exists (the composer renamed it to its goal name 'Đội 1'):
+    report that name instead of falling back to a generic 'which army?'."""
+    armies = [a for a in ARMIES if a["name"] != "Đội 2"]
+    lost: list = []
+    assert explicit_renames("Đổi tên các đội từ Đội 2-5 thành Đội 3-6 giúp tôi", armies, lost) is None
+    assert lost == ["Đội 2"]
+    lost = []
+    assert explicit_renames("Đội 2 -> Đội 3, Đội 3 -> Đội 4", armies, lost) is None
+    assert lost == ["Đội 2"]
+    lost = []
+    assert explicit_renames("đổi tên đội rìu khiên thành Tank", armies, lost) is None
+    assert lost == []                      # a description, not a missing name

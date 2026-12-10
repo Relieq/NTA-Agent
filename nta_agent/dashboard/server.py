@@ -478,7 +478,8 @@ def handle_chat(cfg, message, *, history=None, propose=None):
     # Pairs/ranges the player spelled out ("Đội 2 -> Đội 3", "Đội 2-5 thành Đội 3-6") are
     # PARSED, not left to the LLM (it renamed D3 instead of Đội 4, 2026-12-11).
     from nta_agent.brain.guard import explicit_renames
-    spelled = explicit_renames(message, armies)
+    missing: list = []
+    spelled = explicit_renames(message, armies, missing)
     if spelled:
         renames = sanitize_renames({"army_renames": spelled}, valid, dominant)
     by_uid = {str(a.get("uid")): a for a in armies}
@@ -548,6 +549,13 @@ def handle_chat(cfg, message, *, history=None, propose=None):
         renames, question = [], ""
     elif spelled:
         question = ""  # every army was named by the player: nothing to disambiguate
+    elif missing:
+        # the player named armies that don't exist (e.g. the composer renamed 'Đội 2' to
+        # its goal name) — say so plainly instead of the generic 'which army?'
+        renames = []
+        shown = ", ".join(f"\"{n}\"" for n in dict.fromkeys(missing))
+        question = (f"Không có đội nào tên {shown}. Các đội hiện có:\n"
+                    + "\n".join(f"• {a['name']} — {a['troops']}" for a in info))
     else:
         guard_q = rename_ambiguity(message, renames, info,
                                    aliases=[a for v in _PAWN_ALIASES.values() for a in v])
