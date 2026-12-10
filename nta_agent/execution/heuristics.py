@@ -931,6 +931,9 @@ class OccupyCell:
             except Exception:
                 pass
 
+        from nta_agent.execution.army_health import leveling_pawn_uids
+        lving = leveling_pawn_uids(state)
+
         def plans_for(i):
             # Candidate selection-orders from the active formation group (or all reachable).
             # Only IDLE armies can be sent (skip marching/fighting/recruiting/leveling).
@@ -948,7 +951,10 @@ class OccupyCell:
                     locked = set()
             avail = [a for a in self._select_idle(actions, i, locked)
                      if str(a.get("uid")) not in reserved and str(a.get("uid")) not in off_limits
-                     and not self._is_buffer_army(a)]
+                     and not self._is_buffer_army(a)
+                     # a pawn leveling in the drill ground pins its army (state stays 0):
+                     # sending it gets the WHOLE occupy refused with ecode.500080
+                     and not any(str(pw.get("uid")) in lving for pw in (a.get("pawns") or []))]
             grp = []
             if self.profile is not None:
                 from nta_agent.execution.profile import active_formation
@@ -1346,11 +1352,16 @@ class OccupyCell:
         except Exception as e:
             self._cooldown = self.fail_cooldown
             ecode = str(e).split("ecode.")[-1][:6] if "ecode." in str(e) else ""
-            # Benign duplicate/race — a march to this target already exists or an
-            # army is already there (500080 armyIndex==target / not-owner; 500081
-            # already enough armies marching there). Expansion is still happening;
-            # just back off quietly instead of logging an error every time.
+            # The server refused the WHOLE occupy: 500080 "in drill ground" (an army with a
+            # leveling pawn) or 500081 "armies are enough" (more armies than the cell takes,
+            # or others already marching there). Not a crash — back off — but REPORT it:
+            # swallowed silently, every occupy failed for 6.5 h with nothing logged.
             if ecode in ("500080", "500081"):
+                if self.on_event:
+                    w = 600
+                    self.on_event("occupy_refused", {
+                        "ecode": ecode, "target": target, "target_xy": [target % w, target // w],
+                        "armies": [str(a.get("name") or a.get("uid")) for a in armies]})
                 return
             if self.on_event:  # capture what we actually sent, to debug rejections
                 w = 600

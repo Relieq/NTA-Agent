@@ -86,3 +86,22 @@ def test_colocated_orders_single_cell_matches_candidate_orders_uids():
     orders = {tuple(x["uid"] for x in order) for _, order in plans}
     assert ("a", "b") in orders or ("b", "a") in orders   # co-located combine
     assert ("a",) in orders and ("b",) in orders
+
+
+def test_multi_army_orders_never_exceed_the_cell_army_cap():
+    """A cell takes at most DEFAULT_MAX_ARMY_COUNT (5) armies; the server refuses more with
+    ecode.500081 ('armies are enough'). With 7 idle armies in the main city every occupy was
+    refused for 6.5 hours (2026-12-10) — no plan may carry more than the cap."""
+    tanks = [_army(f"t{i}", [3206] * 9, index=7) for i in range(3)]
+    imps = [_army(f"i{i}", [3305] * 9, index=7) for i in range(4)]
+    plans = colocated_orders(tanks + imps)
+    assert plans and all(len(order) <= 5 for _, order in plans)
+    by = {label: [a["uid"] for a in order] for label, order in plans}
+    assert by["tanks-first"] == ["t0", "t1", "t2", "i0", "i1"]     # the lead kept, tail cut
+    assert by["archers-first"] == ["i0", "i1", "i2", "i3", "t0"]
+
+
+def test_army_cap_is_a_parameter():
+    group = [_army(f"t{i}", [3206], index=1) for i in range(4)]
+    plans = colocated_orders(group, max_armies=2)
+    assert max(len(o) for _, o in plans) == 2

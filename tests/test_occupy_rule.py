@@ -490,9 +490,10 @@ def test_discover_frontier_keeps_defended_unowned_cells():
     assert all(c.owned_neighbors == 1 for c in cands)
 
 
-def test_occupy_quiets_benign_500080():
-    """A 500080 (duplicate/race: army already at/marching to target) is benign —
-    expansion still happens. It must NOT raise or log an occupy_error."""
+def test_occupy_refusal_500080_is_reported_not_swallowed():
+    """500080 'in drill ground' (an army whose pawn is leveling) / 500081 'armies are
+    enough' refuse the WHOLE occupy. They don't crash the sweep, but they must be visible:
+    swallowed silently, 7 armies sat idle for 6.5 hours with nothing logged (2026-12-10)."""
     center = 182 * W + 526
     st = GameState(source="api")
     st.user.uid = "me"
@@ -513,7 +514,27 @@ def test_occupy_quiets_benign_500080():
     rule = OccupyCell(radius=1, predictor=BattlePredictor(), on_event=lambda k, d: events.append(k))
     assert rule.applies(st, act) is True
     rule.act(act)   # must NOT raise
-    assert "occupy_error" not in events   # benign -> quiet
+    assert "occupy_refused" in events and "occupy_error" not in events
+
+
+def test_occupy_skips_an_army_whose_pawn_is_leveling():
+    """A pawn leveling in the drill ground keeps its army's state 0 ('idle') but the army
+    can't move: sending it gets the whole occupy refused (500080). Leave it out."""
+    center = 182 * W + 526
+    st = GameState(source="api")
+    st.user.uid = "me"
+    st.main_city_index = center
+    st.resources.stamina = 10
+    st.raw = {"player": {"pawnLevelingQueues": [{"uid": "q", "auid": "L", "puid": "pL",
+                                                 "surplusTime": 600000}]}}
+    areas = {center: _cell(owner="me", city=1001), center - 1: _cell(owner="", pawns=[50])}
+    armies = [{"index": center, "uid": "L", "pawns": [{"uid": "pL", "hp": 500}], "state": 0},
+              {"index": center, "uid": "A", "pawns": [{"uid": "pA", "hp": 500}], "state": 0}]
+    act = FakeActions(areas=areas, armies=armies)
+    rule = OccupyCell(radius=1, predictor=BattlePredictor())
+    assert rule.applies(st, act) is True
+    rule.act(act)
+    assert act.calls and all("L" not in uids for _, _, uids in act.calls)
 
 
 def test_occupy_bridges_to_forward_cell_for_far_target():
