@@ -475,6 +475,12 @@ def handle_chat(cfg, message, *, history=None, propose=None):
     # the player confirms first (confirm_renames queues the commands).
     dominant = _dominant_by_uid(armies)
     renames = sanitize_renames(edits, valid, dominant)
+    # Pairs/ranges the player spelled out ("Đội 2 -> Đội 3", "Đội 2-5 thành Đội 3-6") are
+    # PARSED, not left to the LLM (it renamed D3 instead of Đội 4, 2026-12-11).
+    from nta_agent.brain.guard import explicit_renames
+    spelled = explicit_renames(message, armies)
+    if spelled:
+        renames = sanitize_renames({"army_renames": spelled}, valid, dominant)
     by_uid = {str(a.get("uid")): a for a in armies}
     question = str((edits or {}).get("question", "")).strip()
     # Deterministic guard after the LLM: a positional or shared-pawn-type reference
@@ -540,6 +546,8 @@ def handle_chat(cfg, message, *, history=None, propose=None):
         # Names the player gave belong to the NEW group (renamed once it's assembled),
         # not to whichever existing armies the LLM guessed.
         renames, question = [], ""
+    elif spelled:
+        question = ""  # every army was named by the player: nothing to disambiguate
     else:
         guard_q = rename_ambiguity(message, renames, info,
                                    aliases=[a for v in _PAWN_ALIASES.values() for a in v])

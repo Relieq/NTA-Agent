@@ -434,6 +434,66 @@ def _names_army(instruction_compact: str, name: str) -> bool:
 _TYPE_STOPWORDS = {"linh", "x"}
 
 
+def _compact(s) -> str:
+    return re.sub(r"[^a-z0-9]", "", _fold(s))
+
+
+_ARROW = r"(?:->|→|=>|\bthành\b|\bsang\b|\bto\b)"
+_SPAN = r"\s*(?:-|–|—|\.{2,}|…|\bđến\b|\btới\b)\s*"
+_EXPLICIT_RANGE = re.compile(
+    r"(?P<p>[^\W\d_]+)\s*(?P<a>\d+)" + _SPAN + r"(?P<b>\d+)\s*" + _ARROW
+    + r"\s*(?P<q>[^\W\d_]+(?:\s+[^\W\d_]+)*?)\s*(?P<c>\d+)" + _SPAN + r"(?P<d>\d+)",
+    re.IGNORECASE)
+_TRAILING_FILLER = re.compile(
+    r"(?:\s+(?:giúp|giùm|dùm|hộ)(?:\s+(?:tôi|mình|em|anh))?|\s+(?:nhé|nha|đi|với|please))+\s*$",
+    re.IGNORECASE)
+
+
+def explicit_renames(instruction, armies) -> list[dict] | None:
+    """Renames the player SPELLED OUT, parsed instead of guessed: pairs ("Đội 2 -> Đội 3,
+    Đội 3 thành Đội 4", "D1 thành Tank A và D3 thành Cung B") or a range ("Đội 2-5 thành
+    Đội 3-6"). Every source must be the exact name of exactly one army; otherwise None
+    (a description like "đội rìu khiên" stays the LLM's job, under rename_ambiguity).
+
+    Why: given "Đội 2 -> Đội 3, ..., Đội 4 -> Đội 5" the LLM renamed D3 instead of Đội 4
+    (2026-12-11) — a choice that needs no model at all."""
+    by_name: dict = {}
+    for a in armies or ():
+        by_name.setdefault(_compact(a.get("name", "")), []).append(str(a.get("uid")))
+
+    def uid_of(name) -> str | None:
+        hit = by_name.get(_compact(name)) or []
+        return hit[0] if len(hit) == 1 and len(_compact(name)) >= 1 else None
+
+    text = str(instruction or "")
+    m = _EXPLICIT_RANGE.search(text)
+    if m:
+        a, b, c, d = (int(m.group(k)) for k in "abcd")
+        if b <= a or d - c != b - a:
+            return None
+        out = []
+        for i in range(b - a + 1):
+            uid = uid_of(f"{m.group('p')} {a + i}")
+            if uid is None:
+                return None
+            out.append({"uid": uid, "name": f"{m.group('q').strip()} {c + i}"})
+        return out
+    out, seen = [], set()
+    for chunk in re.split(r"[,;\n]|\bvà\b|\band\b", text, flags=re.IGNORECASE):
+        parts = re.split(_ARROW, chunk, maxsplit=1, flags=re.IGNORECASE)
+        if len(parts) != 2:
+            continue
+        words = parts[0].split()
+        uid = next((u for k in range(1, min(len(words), 4) + 1)
+                    if (u := uid_of(" ".join(words[-k:]))) is not None), None)
+        new = _TRAILING_FILLER.sub("", parts[1]).strip(" .!?:\"'“”")
+        if uid is None or not new or uid in seen:
+            return None
+        seen.add(uid)
+        out.append({"uid": uid, "name": new})
+    return out or None
+
+
 def rename_ambiguity(instruction, renames, armies, aliases=()) -> str | None:
     """A clarification question if the proposed renames are unsafe, else None.
 
