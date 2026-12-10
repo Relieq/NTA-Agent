@@ -1,5 +1,5 @@
 {
-  "game_version": "4.5.2",
+  "game_version": "4.6.0",
   "files": {
     "_map_scene_grid.json": {
       "sha256": "1144691f8e395cc2ad97a49fa59293c8b70f8dff2019ace66b085bb10ac44ea5",
@@ -22,12 +22,12 @@
       "rows": 7
     },
     "battlePass.json": {
-      "sha256": "0a8c308428b4be14c8b19c9dc6b69be8fb27a358e2b2d8abb33fd79049cabf6c",
-      "rows": 445
+      "sha256": "63513a7f026e6b6198a5535edd246fb228fa71a570c63a28308667e2809d95e8",
+      "rows": 535
     },
     "battlePassBase.json": {
-      "sha256": "9d37f20580185e46ef4ac9a251a34502941e148d238e5ac354eacac812daabac",
-      "rows": 14
+      "sha256": "2e2eb72c7bad17b0e2b826b8883eea21982763d0dda16e1f09b02c43c46a43ce",
+      "rows": 17
     },
     "behavior.json": {
       "sha256": "cd3fef99f5adb0d4c5ced72b031c1ce18e3d88fb33b9b0d768b732b151dad271",
@@ -38,16 +38,16 @@
       "rows": 4
     },
     "buffAttr.json": {
-      "sha256": "18d22195efb9a7bb32e338a70a24dd50e0e0968d758e90e54d148e936db58e07",
-      "rows": 361
+      "sha256": "2359605d63f53da6fe49bc979fd04fff733ec3de4b3be32e32ae32ad6e5b7fd2",
+      "rows": 429
     },
     "buffBase.json": {
-      "sha256": "587246f48b19f22c8956b1df4f61f5ad9d481c90c31e92b7c692b70a5bdf3b04",
-      "rows": 172
+      "sha256": "99519bbf39eb698e31c458c96146888935c74d14b5525d7e0ba212b6d4f62645",
+      "rows": 187
     },
     "buffText.json": {
-      "sha256": "510a17f92e66e02b08bd2c60acfa4040c362111e64c7548b31dcd01d71a8169c",
-      "rows": 214
+      "sha256": "01ca9ae42323031e15cb43c8504b587fcd56bae3b283effb7457e16687676ad0",
+      "rows": 218
     },
     "buildAttr.json": {
       "sha256": "e381a821775da2cb6f6e83cff35c9fa1c324bcd16414e45e3f493db1ea5af60a",
@@ -62,11 +62,11 @@
       "rows": 40
     },
     "buildSkin.json": {
-      "sha256": "0d12ec29709b3238f14ac58c6f50a759abce164602db0814153e34e7547295a5",
-      "rows": 45
+      "sha256": "9816db784d966c803ad4ea9b3355b7380a38872afab8f860309805d181b577de",
+      "rows": 60
     },
     "buildText.json": {
-      "sha256": "2b8b51353ebb0ff319f9adb2c9fb8bc769ec3ab0ee409523430ce136d9f49ce0",
+      "sha256": "f37185854107d98ec68a568b183623c424c6e6b5ba1a85c319d683fdde84bd3f",
       "rows": 52
     },
     "ceri.json": {
@@ -74,8 +74,8 @@
       "rows": 99
     },
     "chatEmoji.json": {
-      "sha256": "68908b209e5582be0bc0e17f3fbca2ece71c4a11dadc03ed5ec88f26bd737268",
-      "rows": 119
+      "sha256": "ded79d4c6401fa3dc414c0114d787674e2e9d44e647fe47cb136618645fed2fb",
+      "rows": 126
     },
     "chatEmojiText.json": {
       "sha256": "35869404150d4461585f5491d20aff9884f3defc69adf4b904c480b65f67a9e2",
@@ -90,11 +90,11 @@
       "rows": 15
     },
     "citySkin.json": {
-      "sha256": "31d1aee613730f108f6f0993925ffd8251b303d5745359a37b17deb43f4f5bf5",
-      "rows": 34
+      "sha256": "6a3541e366ff255aa0d21ea47187ebe4e044ec8d9f1d789396de5fa9c8dc8664",
+      "rows": 45
     },
     "cityText.json": {
-      "sha256": "d5a71eb064f39f9e07a17b6ceb59c54af86b7801837ef593c819fadb604cb580",
+      "sha256": "684da71b9a35ecdd282efabe49117057d1bbbb5ea711d0ebd9cfb1a0f0a7063a",
       "rows": 14
     },
     "corsairArenaBase.json": {
@@ -122,27 +122,27 @@
       "rows": 150
     },
     "ecode.json": {
-      "sha256": "eaf0343d70deaf8306860b08863a892283855651643a45038cea28b675594017",
-      "rows": 235
+      "sha256": "11ef48cb89a994e89c32e7129d12b54cdb27c3e6d1b88740be155759785abbcc",
+      "rows": 236
     },
     "equipBase.json": {
-      "sha256": "f6a532ba888bb3115d18bd5061dc1849a2827a6aef36c2103848a98c4d00f449",
-      "rows": 68
+      "sha256": "cb55474fa824b9a54e754c25870cd2cdaa584e45704ca573ee6d9c76ac538c85",
+      "rows": 70
     },
     "equipEffect.json": {
       "sha256": "5de565e7935c14d27a9fed820faccb53c048e3371bbd4c48deb8f9f8675c8ebe",
       "rows": 51
     },
     "equipText.json": {
-      "sha256": "4ce4c9ad38eab9ff581dd1b9ff83b89f4acc687c78decc4635644a5c2984876b",
-      "rows": 119
+      "sha256": "b4b80bfa2c061eb16c09610aa28e90a3529af5ec3a60e1004ac6224ba1ca2823",
+      "rows": 121
     },
     "evaluateGift.json": {
       "sha256": "9657e32d8294c6b052ec1a60bcd6ccf98d48ba725f57134c76c1c231afcf3196",
       "rows": 10
     },
     "gameBenefit.json": {
-      "sha256": "727f403a3492470d6e86f0bdcbcf8b53ea8c1f1259bd8d8b3c449eeb7a85d0f3",
+      "sha256": "bc7f96831c582f92bf952b5492435984647d35c84390512ea579569796e86d89",
       "rows": 8
     },
     "generalTask.json": {
@@ -154,20 +154,20 @@
       "rows": 43
     },
     "guideText.json": {
-      "sha256": "65a1a8e2c0cbf1f24e066a89198a730b339d52e5e413d8c91cdfa7722f1dc60d",
+      "sha256": "1a53432d28901dbaf2e40ed88316d1ebfdb63e7ef52c4486185e16f963938d73",
       "rows": 123
     },
     "halloweenGift.json": {
-      "sha256": "607ac24190f02679a6f0c60e21416811e428ed39dd8b789c62888b4e6a1a7a2b",
-      "rows": 6
+      "sha256": "2b4ce2c757a141689bb774edd0f1d92f76dce0d012c41b9fb72aed0b5b919407",
+      "rows": 13
     },
     "headFrame.json": {
-      "sha256": "5d7265a526e00ca93e5aafea0992c6618fbeeee372df1b9159a1bf025f9cb74a",
-      "rows": 6
+      "sha256": "7b8a0558dc6b5c9c83b7f0e6b56ebfe08947ae1b122fb12cbf129ec187e8786e",
+      "rows": 9
     },
     "headIcon.json": {
-      "sha256": "450a1683271fcaf0a6a62564376fb3f7315b2bddf84377a42244d09e0dd94009",
-      "rows": 161
+      "sha256": "8ecca6c98705c8f56d1bfe86feb8c78ec834aa569d6b3e2153382a05f74a9f35",
+      "rows": 172
     },
     "headIconText.json": {
       "sha256": "1f6f0d2965d11fa152a8867ba97f31abda9f70f30448863ef44e8eff6299ca22",
@@ -178,7 +178,7 @@
       "rows": 15
     },
     "img.json": {
-      "sha256": "69cd2c43a3f8565d6831762685b9dc0ddcdd8385d9c0ef3029d96b9ac4664215",
+      "sha256": "ab297258a3e321f8e44d972506d7b94b908306fbae6981c71468fcab90fd5bef",
       "rows": 8
     },
     "ingotGiftPack.json": {
@@ -206,16 +206,16 @@
       "rows": 67
     },
     "login.json": {
-      "sha256": "6993bd119fcd47beb28c60cdc93d96d531058e3e27cda082845efdd0a700305c",
-      "rows": 117
+      "sha256": "2e78c74e33451677db1b83dcf105e038970f9fc8d5e8f4ec259efe39881c1114",
+      "rows": 118
     },
     "luckyStarTask.json": {
       "sha256": "1912dc8856a578294f8c4f810af6838e6a6de9868b8d49aa1d6b230a57db78fe",
       "rows": 5
     },
     "mailText.json": {
-      "sha256": "0be1e060169cd5ff5070a9a4c3a206ea35978b23d39bd15537e71bb1aef7df70",
-      "rows": 126
+      "sha256": "12bc8657158910f483ada8435c2238030654a0474f284e221add80f85ddd7671",
+      "rows": 130
     },
     "maps_0.json": {
       "sha256": "0cfaff7b63ba2cf0477da90225cbd54a8c5cef4e2f696e67a6b03346255654bc",
@@ -234,20 +234,32 @@
       "rows": 360000
     },
     "mythBlindBoxBase.json": {
-      "sha256": "cb13d78c5860a7a2ad94aae8d7e65f13430e087198bb896035cf3103e62c7776",
-      "rows": 5
+      "sha256": "985b2baf801a5e7ff35e7abd4aa6a7b34a2d244072f519e82722fd2ecac83a3a",
+      "rows": 7
     },
     "mythBlindBoxExchange.json": {
-      "sha256": "04c2afb031a1fad014b198a04c5c63ad4d5d3a4d17dc60395b5c50fc777428ed",
-      "rows": 90
+      "sha256": "3dc8ec6442273228f7d6e2ef874a7abff3e373fe618d28785b7581e83eab21fa",
+      "rows": 206
+    },
+    "mythBlindBoxMilestoneActivity.json": {
+      "sha256": "421104598f1cefb3cc77bcbba57ac30483747400e6da740ff6eb0ce62d758a81",
+      "rows": 1
+    },
+    "mythBlindBoxMilestoneReward.json": {
+      "sha256": "2375f9c50539c33fb5d97b0b9fc3d45ecfb71fb568dfaba49ec4f654411a0feb",
+      "rows": 9
     },
     "mythBlindBoxPool.json": {
       "sha256": "fd15403bc93223c15bb555de2a591baaae6ce16ce955cce44b1918589c18d406",
       "rows": 14
     },
     "mythBlindBoxReward.json": {
-      "sha256": "f1548246c6b88a3eeb96f12b20afaa76a3deb4fe9ea4677987d2b1cf4aa7269b",
-      "rows": 103
+      "sha256": "524286d46e56eb722c4a8007a03e7625d058a8d729a200e30472afbe2f4c454c",
+      "rows": 149
+    },
+    "mythBlindBoxSignIn.json": {
+      "sha256": "f9d7057a632a30fe566b64cd4fc2bea0a218074e21f1c4772f96f69bf40c0687",
+      "rows": 7
     },
     "noviceGuideTask.json": {
       "sha256": "55938adac248c78b3eb7571198afd27b7c60cadbf6923de31712375d86d46ae3",
@@ -258,7 +270,7 @@
       "rows": 9
     },
     "npcText.json": {
-      "sha256": "1d159e1cfcfd7befa6ae0dc2a426ab2d4f79e16c2731bcd8991e64723a458c0b",
+      "sha256": "8db5dc4e9ece2e4fabefb4d20a6940ef90ea938438b64a2d37a6205e01a1f63b",
       "rows": 9
     },
     "otherTask.json": {
@@ -274,23 +286,23 @@
       "rows": 58
     },
     "pawnSkill.json": {
-      "sha256": "abc2762962e6c785763610e6c4ce6bcf08f48184b95a0e876dc3a711dc7aab25",
+      "sha256": "02333338df39a85a425f62e544cc5712a40b4c9987410a51ad80c4e23e4ab2c2",
       "rows": 212
     },
     "pawnSkillText.json": {
-      "sha256": "e40765410a22be4b0c42b7f5ad01d706676d763248b2da080b4666b57a7710c2",
-      "rows": 149
+      "sha256": "f9df1c4609424d9e32a7dfefbcd218e7977e6736bc0ba47184fac21c782a635a",
+      "rows": 151
     },
     "pawnSkin.json": {
-      "sha256": "97a4ef3683655b5b338f2dea5c844d3262ea28fee4ad2a58d0431519c73770b2",
-      "rows": 407
+      "sha256": "389161753cd2835d00dce9e3038b8d62d2e364bf620bd0fcf3630362b7b70c09",
+      "rows": 445
     },
     "pawnSkinText.json": {
-      "sha256": "fd48b341897389ddbce47b5c998d92ec65fc5479fcda0e09846cf7e368de1ef9",
-      "rows": 56
+      "sha256": "e111600ec4836d8e551b704e66481bcdd4c1489867b8cb881e40cd0dd40addc9",
+      "rows": 63
     },
     "pawnText.json": {
-      "sha256": "f404108b458d4bb8f961850e05d9ee8478a6c0eb14414f1a0f74f46dee85543f",
+      "sha256": "9657c0e0b991cc4643c11788d1ec76eb390b04eeb2fb81fde3173a1f795ce66d",
       "rows": 52
     },
     "policy.json": {
@@ -298,23 +310,23 @@
       "rows": 52
     },
     "policyText.json": {
-      "sha256": "38539e4dedc48fb442f6271ec428aee21b3b745a2b5519e662b8b5c11ffcaf87",
+      "sha256": "ec1e2776aba4cc8fbee2c1e19299dfa7da7eea5b05f31211bb2dd758bf0e876d",
       "rows": 104
     },
     "portrayalBase.json": {
-      "sha256": "16530dc3490619deefd0e5bfac9ae716c7008a30c65099e344d3212dcf35107f",
+      "sha256": "219ee1630b1210599ce568f0816fee5493922ae2b2689a5a7e9d789f1013d1de",
       "rows": 59
     },
     "portrayalSkill.json": {
-      "sha256": "2c2ac0619f15db10fa60af73e5b2fb69b7a45c922f0b89dcc835acd38af5cfba",
+      "sha256": "bd9b5ad1edc74626745ed5db72c2731d988049ccf4ba81cd178ac7d266d39791",
       "rows": 59
     },
     "portrayalSkillText.json": {
-      "sha256": "c37e6da46a0a7ec4bbd57f01a0c848e220be79a38effc545933eefaef9e2fe48",
+      "sha256": "f36607dc928ac22073f3cceb36dc43586c151b3b72015b35e71e3d91bf2a6e9c",
       "rows": 121
     },
     "portrayalText.json": {
-      "sha256": "c2144c9d5e4cbd99698f50ebf7bf003315d9fcfd0da2429768f5ca80e5d86dfb",
+      "sha256": "d0659841e845ced0ca24a46d4fa3d9a190520cf767577d063ff5426e7b5171d4",
       "rows": 108
     },
     "recharge.json": {
@@ -326,15 +338,15 @@
       "rows": 24
     },
     "strategy.json": {
-      "sha256": "423480db7340ec115343cd50d31f5704ab289d12d39d5e332a6206520e1c09a6",
-      "rows": 150
+      "sha256": "2506102d34b37976b3b06904d4b29093fc038ccc7ade2bf3d28235ff83ff83c3",
+      "rows": 153
     },
     "strategyText.json": {
-      "sha256": "d158d464ca74d0d19f55d50f5fa34e317f1cf7bd106fced2285c02ba135178fd",
-      "rows": 150
+      "sha256": "d07665dd796d68651207456aa2227b261c0f574b5aee7db355f9741fe04645c0",
+      "rows": 153
     },
     "sysMsgText.json": {
-      "sha256": "f8acf512a4cad59fadacb4c79c11824ac8fb1948c410ce2eb80163a118b3cb22",
+      "sha256": "7598afcc09ada6df22362202dd8186671805bb8d20ede2aac9ee194702000e84",
       "rows": 17
     },
     "taskCondType.json": {
@@ -342,7 +354,7 @@
       "rows": 80
     },
     "taskText.json": {
-      "sha256": "f4b5f3a70be58682df2624c40af26f40bdbfd72b73b218691aaec9af48bfc88f",
+      "sha256": "9c4ab0174d6edef2744779fdb7182863a2dfb4179e83d59b2f8123c3a2473cbd",
       "rows": 121
     },
     "title.json": {
@@ -350,28 +362,32 @@
       "rows": 72
     },
     "titleText.json": {
-      "sha256": "4b382308a4b8527aa72327c5517dbbb4ece13e61469ade4b57dc38d5e030efdd",
+      "sha256": "b64f9175d2faed51a1606907c12f86508049683ef46275d1399dd7c691790488",
       "rows": 72
     },
     "toast.json": {
-      "sha256": "3408134f29e431415862677f09691109d93cfec094186105646d8d6b3d9247f5",
-      "rows": 231
+      "sha256": "f67776286bd7e435536291273bc5668a3485565d139283119114d8c93e4459a3",
+      "rows": 242
     },
     "todayTask.json": {
       "sha256": "e01aac963be0f8e585945a7799f4a0626d83c6db6d9539b92e8b7975f2d97f4e",
       "rows": 3
+    },
+    "towerSkin.json": {
+      "sha256": "042101e91d9551e5560c7c622da6a83b8d0f7f3537e1512909df991ee75fe74e",
+      "rows": 1
     },
     "treasure.json": {
       "sha256": "e4884d3894937d35c9405db2fcee86571985ff6bebcaaa8de4138510000cc336",
       "rows": 20
     },
     "ui.json": {
-      "sha256": "e303d9ed7c885d757a38d155d7d7604641e01348be59ba0664331fe0e8c11df5",
-      "rows": 2550
+      "sha256": "750eecd6ad818df8e315e3b2af54d85282db382becc4380855877d52003f99e3",
+      "rows": 2619
     },
     "updateDescText.json": {
-      "sha256": "7c8e1e26e745ff45d21c22eb2860581ca509a38ce11215b58e6464b4bfb836ca",
-      "rows": 1053
+      "sha256": "62eca3eca29f6a964aa41bc6410bdcf1a47969e70e6ac777cee32171fec1da76",
+      "rows": 1068
     },
     "wheel.json": {
       "sha256": "d2140bf3f42dc4b6591021ddaa61aeb104dc57c384016a94909bb6278a07377c",
