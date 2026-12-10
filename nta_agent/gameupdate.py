@@ -321,6 +321,23 @@ def apply_update(t: Targets | None = None, *, work_dir: Path | None = None,
     return res
 
 
+def update_if_newer(t: Targets | None = None, *, discover_fn=None, apply_fn=None) -> dict:
+    """The server refused our version (ecode 500060): fetch + extract the published APK, but
+    only when it is newer than the one our data came from (else there is nothing to gain —
+    the server is ahead of the download page; retry later). ``skipped`` marks that case."""
+    from nta_agent.version import GAME_APK_VERSIONS
+    t = t or default_targets()
+    have = str(read_meta(t.meta).get("game_version") or max(GAME_APK_VERSIONS, key=_vkey))
+    try:
+        pub = (discover_fn or discover)()
+    except UpdateError as e:
+        return {"ok": False, "skipped": False, "detail": str(e)}
+    if not newer(pub["apk_version"], have):
+        return {"ok": False, "skipped": True,
+                "detail": f"trang tải vẫn là bản {pub['apk_version']} (đang có {have})"}
+    return (apply_fn or apply_update)(t)
+
+
 # ----------------------------------------------------------------- service -- #
 def check_now(t: Targets | None = None, *, discover_fn=None, head_fn=None, probe_fn=None) -> dict:
     """One network check -> :func:`status`. Raises :class:`UpdateError` when the page is

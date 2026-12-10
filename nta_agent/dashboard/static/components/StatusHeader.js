@@ -93,6 +93,16 @@ export default {
    <span v-if="lobby.apply_pending!==undefined">đang gửi…</span>
    <span v-if="lobby.apply && !lobby.apply.ok">Lần trước bị từ chối: {{ lobby.apply.error }}</span>
    <span v-if="lobbyMsg">{{ lobbyMsg }}</span></div>
+  <div v-if="alerts && alerts.login_block" role="alert"
+   style="background:#3d0d0d;border:1px solid #da3633;color:#ffb3ad;padding:8px 12px;margin:0 16px 8px;border-radius:6px">
+   <template v-if="alerts.login_block.reason==='security'">
+    <b>⛔ Máy chủ từ chối đăng nhập: "Xác minh đăng nhập thất bại" (mã 500114).</b>
+    Có thể game đã bắt buộc đăng nhập bảo mật / chống bot (Yidun) từ bản 4.6.1 — agent không tự vượt được.
+    Cần bạn quyết hướng xử lý.</template>
+   <template v-else>
+    <b>⛔ Máy chủ báo phiên bản game quá cũ (mã 500060)</b> và agent chưa tự cập nhật được:
+    {{ alerts.login_block.detail }}. Agent sẽ thử lại sau mỗi 30 phút.</template>
+  </div>
   <template v-if="!waiting">
   <div v-if="alerts && alerts.level==='captured'" role="alert"
    style="background:#3d0d0d;border:1px solid #da3633;color:#ffb3ad;padding:8px 12px;margin:0 16px 8px;border-radius:6px">

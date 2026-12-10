@@ -217,3 +217,35 @@ def test_a_failed_apply_is_reported_as_an_error(tmp_path):
     svc.join(2)
     ap = svc.state()["apply"]
     assert ap["state"] == "error" and "md5" in ap["detail"]
+
+
+# --- auto-update when the server refuses our version (ecode 500060) ---------------------- #
+def _meta_targets(tmp_path, app_version):
+    t = gu.Targets(config_dir=tmp_path / "c", schema=tmp_path / "s.json", engine=tmp_path / "e.js",
+                   meta=tmp_path / "meta.json", backups=tmp_path / "b")
+    if app_version:
+        t.meta.write_text(json.dumps({"game_version": app_version}), encoding="utf-8")
+    return t
+
+
+def test_update_if_newer_skips_when_the_published_apk_is_the_one_we_have(tmp_path):
+    calls = []
+    res = gu.update_if_newer(_meta_targets(tmp_path, "4.6.1"),
+                             discover_fn=lambda: {"apk_url": "u", "apk_version": "4.6.1"},
+                             apply_fn=lambda **k: calls.append(k) or {"ok": True})
+    assert res["ok"] is False and res["skipped"] is True and "4.6.1" in res["detail"]
+    assert calls == []                      # nothing downloaded
+
+
+def test_update_if_newer_applies_a_newer_published_apk(tmp_path):
+    t = _meta_targets(tmp_path, "4.6.0")
+    res = gu.update_if_newer(t, discover_fn=lambda: {"apk_url": "u", "apk_version": "4.6.1"},
+                             apply_fn=lambda t, **k: {"ok": True, "scripts_version": "4.6.1"})
+    assert res == {"ok": True, "scripts_version": "4.6.1"}
+
+
+def test_update_if_newer_reports_a_failed_check(tmp_path):
+    def boom():
+        raise gu.UpdateError("trang tải không phản hồi")
+    res = gu.update_if_newer(_meta_targets(tmp_path, "4.6.0"), discover_fn=boom)
+    assert res["ok"] is False and "trang tải" in res["detail"]

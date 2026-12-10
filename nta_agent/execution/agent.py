@@ -21,6 +21,22 @@ from nta_agent.io.api.session import GameSession, TokenChainBroken
 # Errors that mean "connection/session is stale" — recoverable by reconnecting.
 _TRANSIENT = (NotConnected, TimeoutError, ConnectionError, OSError)
 
+# The server refuses the client version we declare ("version too old"): the game updated.
+VERSION_REJECTED = "ecode.500060"
+# "Login verification failed": since 4.6.1 HD_TryLogin has optional secure-login fields
+# (securePayload / Yidun anti-bot token). If the server starts requiring them, logins fail
+# with this — the player must decide what to do; the agent only reports it.
+LOGIN_SECURITY = "ecode.500114"
+
+
+class GameDataUpdated(Exception):
+    """The game data was updated after a version refusal: restart the run so the config,
+    protocol schema and battle engine are reloaded and the login declares the new version."""
+
+    def __init__(self, result: dict):
+        super().__init__(result.get("detail") or "game data updated")
+        self.result = result
+
 
 @dataclass
 class Agent:
@@ -32,6 +48,13 @@ class Agent:
     captcha: object = None  # a CaptchaSolver (or None): solves ANTI_CHEAT challenges
     health: object = None   # a HealthMonitor (or None): F1 proactive staleness recovery
     _captured: bool = False  # safe mode latch: main city captured -> act on nothing
+    # version_updater() -> {"ok": bool, ...}: fetch + extract the newer game data after an
+    # ecode 500060 refusal. Tried at most once per ``update_retry_s`` (a download page that
+    # still has our version would otherwise be re-checked on every login retry).
+    version_updater: callable | None = None
+    update_retry_s: float = 1800.0
+    clock: callable = time.time
+    _last_update_try: float | None = None
 
     def __post_init__(self):
         self.actions = Actions(self.session)
@@ -83,8 +106,29 @@ class Agent:
                 if self.health is not None:
                     self.health.note_recover_fail()
                 self._emit("recover_retry", e)
+                if VERSION_REJECTED in str(e):
+                    self._try_game_update()  # raises GameDataUpdated when it worked
+                elif LOGIN_SECURITY in str(e):
+                    self._emit("login_security_required", str(e))
                 time.sleep(delay + random.uniform(0, delay * 0.1))  # jitter
                 delay = min(delay * 2, self.max_backoff)
+
+    def _try_game_update(self) -> None:
+        """After a version refusal: update the game data (rate-limited). Success raises
+        :class:`GameDataUpdated` so the runner restarts on the new data."""
+        if self.version_updater is None:
+            return
+        now = self.clock()
+        if self._last_update_try is not None and now - self._last_update_try < self.update_retry_s:
+            return
+        self._last_update_try = now
+        try:
+            res = self.version_updater() or {}
+        except Exception as e:  # the update must never kill the recovery loop
+            res = {"ok": False, "detail": f"cập nhật dữ liệu game lỗi: {e}"}
+        self._emit("game_update", res)
+        if res.get("ok"):
+            raise GameDataUpdated(res)
 
     def _probe(self) -> bool:
         """Actively test the connection with a cheap read. True if it answered."""

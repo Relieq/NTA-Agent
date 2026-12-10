@@ -198,6 +198,17 @@ def get_bridge() -> SimBridge:
     return _bridge
 
 
+def reset_bridge() -> None:
+    """Close the singleton so the next :func:`get_bridge` spawns on the CURRENT engine/config
+    files (after a game-data update the running sidecar still holds the old engine)."""
+    global _bridge
+    if _bridge is not None:
+        try:
+            _bridge.close()
+        finally:
+            _bridge = None
+
+
 def forecast(forecast_input: dict) -> dict:
     """Convenience: forecast via the singleton bridge."""
     return get_bridge().forecast(forecast_input)
