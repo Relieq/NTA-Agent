@@ -44,6 +44,21 @@ def test_summary_aggregates(tmp_path):
     assert s["by_ecode"]["500019:Lính đội quân đã đầy"] == 2
 
 
+def test_summary_since_counts_only_this_run(tmp_path):
+    # errors.jsonl outlives runs: the roll-up written when a run ends must count that run's
+    # errors only, not a month-old storm (e.g. 2000 ecode.500060 from before a game update).
+    p = tmp_path / "e.jsonl"
+    p.write_text(json.dumps({"ts": 100.0, "source": "agent", "kind": "recover_retry",
+                             "msg": "ecode.500060", "ecode": "500060"}) + "\n", encoding="utf-8")
+    el = ErrorLog(p, _Cfg())
+    assert el.summary(since=200.0) == {"total": 0, "by_kind": {}, "by_source": {},
+                                       "by_ecode": {}, "recent": []}
+    el.log("occupy_cell", "rule_error", "ecode.500019")   # now: after `since`
+    s = el.summary(since=200.0)
+    assert s["total"] == 1 and s["by_ecode"] == {"500019:Lính đội quân đã đầy": 1}
+    assert el.summary()["total"] == 2                     # no `since`: everything, as before
+
+
 def test_summary_missing_file_is_empty(tmp_path):
     assert ErrorLog(tmp_path / "none.jsonl").summary()["total"] == 0
 

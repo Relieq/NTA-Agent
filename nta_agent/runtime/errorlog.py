@@ -71,15 +71,19 @@ class ErrorLog:
     def rule_error(self, rule: str, exc, context=None) -> None:
         self.log(rule, "rule_error", exc, context)
 
-    def summary(self, limit: int = 2000) -> dict:
-        """Aggregate errors.jsonl for a quick morning review."""
+    def summary(self, limit: int = 2000, since: float | None = None) -> dict:
+        """Aggregate errors.jsonl for a quick morning review. ``since`` (epoch seconds) keeps
+        only errors logged from then on — the file outlives runs, so a run's roll-up passes
+        its start time instead of re-reporting older runs' errors."""
         rows = []
         try:
             for line in self.path.read_text(encoding="utf-8").splitlines()[-limit:]:
                 try:
-                    rows.append(json.loads(line))
+                    row = json.loads(line)
                 except ValueError:
                     continue
+                if since is None or float(row.get("ts") or 0) >= since:
+                    rows.append(row)
         except OSError:
             return {"total": 0, "by_kind": {}, "by_source": {}, "by_ecode": {}, "recent": []}
         by_kind = Counter(r.get("kind", "?") for r in rows)

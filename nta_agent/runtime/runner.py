@@ -76,6 +76,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     # Structured error log for unattended runs (morning post-mortem).
     from nta_agent.runtime.errorlog import ErrorLog
     errlog = ErrorLog(cfg.errors_path, config)
+    import time as _time
+    run_started = _time.time()  # the end-of-run roll-up counts THIS run's errors only
     _ERROR_KINDS = {"connection_lost", "recover_retry", "captcha_failed",
                     "captcha_detected", "config_missing", "interrupted",
                     "captured"}  # main city fell: the player must decide (re-create/settle)
@@ -491,6 +493,6 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     finally:
         _awake.stop()
         _safe(write_snapshot, session.state, cfg.snapshot_path)
-        log.append("error_summary", errlog.summary())  # morning-friendly roll-up
+        log.append("error_summary", errlog.summary(since=run_started))  # this run's roll-up
         session.close()
     return match_over
