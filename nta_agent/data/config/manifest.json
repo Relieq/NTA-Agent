@@ -1,5 +1,5 @@
 {
-  "game_version": "4.6.0",
+  "game_version": "4.6.1",
   "files": {
     "_map_scene_grid.json": {
       "sha256": "1144691f8e395cc2ad97a49fa59293c8b70f8dff2019ace66b085bb10ac44ea5",
@@ -38,12 +38,12 @@
       "rows": 4
     },
     "buffAttr.json": {
-      "sha256": "2359605d63f53da6fe49bc979fd04fff733ec3de4b3be32e32ae32ad6e5b7fd2",
-      "rows": 429
+      "sha256": "472d0cf313e71009dc6806ca14a1169688c57e2b9c409ff444d8ad497a9ac53d",
+      "rows": 435
     },
     "buffBase.json": {
-      "sha256": "99519bbf39eb698e31c458c96146888935c74d14b5525d7e0ba212b6d4f62645",
-      "rows": 187
+      "sha256": "2712665b005d6cb0b4059e025015fe1260d0a9fe736a0297f2de62b8a2e38e70",
+      "rows": 188
     },
     "buffText.json": {
       "sha256": "01ca9ae42323031e15cb43c8504b587fcd56bae3b283effb7457e16687676ad0",
@@ -122,11 +122,11 @@
       "rows": 150
     },
     "ecode.json": {
-      "sha256": "11ef48cb89a994e89c32e7129d12b54cdb27c3e6d1b88740be155759785abbcc",
-      "rows": 236
+      "sha256": "ed1ba5ac22e3f2138fd7e996e5ee4c7cf9ba2198294a9f830ec676682935bcb4",
+      "rows": 237
     },
     "equipBase.json": {
-      "sha256": "cb55474fa824b9a54e754c25870cd2cdaa584e45704ca573ee6d9c76ac538c85",
+      "sha256": "14c4f1e0e5fea799669c5bb8179735ae1829ae7091d07dc089215ec0fc560321",
       "rows": 70
     },
     "equipEffect.json": {
@@ -134,7 +134,7 @@
       "rows": 51
     },
     "equipText.json": {
-      "sha256": "b4b80bfa2c061eb16c09610aa28e90a3529af5ec3a60e1004ac6224ba1ca2823",
+      "sha256": "c7ab9760203686b544340d6e6d9368f96a6c7a31111133b973f431fea0c820ca",
       "rows": 121
     },
     "evaluateGift.json": {
@@ -206,16 +206,16 @@
       "rows": 67
     },
     "login.json": {
-      "sha256": "2e78c74e33451677db1b83dcf105e038970f9fc8d5e8f4ec259efe39881c1114",
-      "rows": 118
+      "sha256": "678463f62f486896fb8e4d768d3f7899bff5cf555a2942d07134aad09f70e071",
+      "rows": 141
     },
     "luckyStarTask.json": {
       "sha256": "1912dc8856a578294f8c4f810af6838e6a6de9868b8d49aa1d6b230a57db78fe",
       "rows": 5
     },
     "mailText.json": {
-      "sha256": "12bc8657158910f483ada8435c2238030654a0474f284e221add80f85ddd7671",
-      "rows": 130
+      "sha256": "1f08da4c894758290045e275cf1461bda876bb7a108d0d526d7aabc681943498",
+      "rows": 146
     },
     "maps_0.json": {
       "sha256": "0cfaff7b63ba2cf0477da90225cbd54a8c5cef4e2f696e67a6b03346255654bc",
@@ -278,7 +278,7 @@
       "rows": 7
     },
     "pawnAttr.json": {
-      "sha256": "d93e53c59c559effca90411410c2a2506f1b9965cc74abd7e2654b2659e81abb",
+      "sha256": "dfac2c5d6dbcd5722802b5c95f694ec902eb6b3b0197fdea02fec59a944b6804",
       "rows": 397
     },
     "pawnBase.json": {
@@ -290,7 +290,7 @@
       "rows": 212
     },
     "pawnSkillText.json": {
-      "sha256": "f9df1c4609424d9e32a7dfefbcd218e7977e6736bc0ba47184fac21c782a635a",
+      "sha256": "bd5ffc0602611d2b898eb0d5a35d7a905dc0c7a2ee5d34f6fee8bf0c35ca973c",
       "rows": 151
     },
     "pawnSkin.json": {
@@ -366,7 +366,7 @@
       "rows": 72
     },
     "toast.json": {
-      "sha256": "f67776286bd7e435536291273bc5668a3485565d139283119114d8c93e4459a3",
+      "sha256": "5596e6df41017229d2a14a23034e5bdc03ae38773d989deb016c0c658177c7cd",
       "rows": 242
     },
     "todayTask.json": {
@@ -382,12 +382,12 @@
       "rows": 20
     },
     "ui.json": {
-      "sha256": "750eecd6ad818df8e315e3b2af54d85282db382becc4380855877d52003f99e3",
-      "rows": 2619
+      "sha256": "5d406933b83a5463f0570ece324300a61ee13f0b42269b200cefeb7527a12275",
+      "rows": 2620
     },
     "updateDescText.json": {
-      "sha256": "62eca3eca29f6a964aa41bc6410bdcf1a47969e70e6ac777cee32171fec1da76",
-      "rows": 1068
+      "sha256": "4e4a7fdda6a0c7d56a3b713c9c6de5496fdbd30a5c6a63ceba5ce7aa6cc1f662",
+      "rows": 1075
     },
     "wheel.json": {
       "sha256": "d2140bf3f42dc4b6591021ddaa61aeb104dc57c384016a94909bb6278a07377c",
