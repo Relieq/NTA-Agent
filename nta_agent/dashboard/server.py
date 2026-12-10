@@ -1149,12 +1149,33 @@ def read_build_rejections(cfg, n: int = 5) -> list[dict]:
     return out
 
 
+def login_block(event_log_path) -> dict | None:
+    """Why the agent cannot log in, from the latest events: ``security`` (ecode 500114 —
+    the server may now require the secure-login / anti-bot fields) or ``version`` (ecode
+    500060 and the game data could not be updated yet). None once it logged in again."""
+    from nta_agent.dashboard.data import tail_events
+    block = None
+    for e in tail_events(Path(event_log_path), 300):
+        kind, d = e.get("kind"), e.get("detail")
+        if kind == "login_security_required":
+            block = {"reason": "security", "ts": e.get("ts"), "detail": str(d or "")}
+        elif kind == "game_update" and isinstance(d, dict) and not d.get("ok"):
+            block = {"reason": "version", "ts": e.get("ts"), "detail": str(d.get("detail") or "")}
+        elif kind in ("started", "recovered", "game_updated"):
+            block = None
+    return block
+
+
 def read_alerts(cfg) -> dict:
-    """Early-warning state (alerts.json): capture / incoming enemy marches / approach."""
+    """Early-warning state (alerts.json): capture / incoming enemy marches / approach,
+    plus ``login_block`` (derived from the event log: the agent cannot log in)."""
     try:
-        return json.loads(Path(cfg.alerts_path).read_text(encoding="utf-8"))
+        out = json.loads(Path(cfg.alerts_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"level": "ok", "captured": None, "incoming": [], "approach": {}}
+        out = {"level": "ok", "captured": None, "incoming": [], "approach": {}}
+    if isinstance(out, dict):
+        out["login_block"] = login_block(cfg.event_log_path)
+    return out
 
 
 def read_errors(cfg) -> dict:

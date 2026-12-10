@@ -9,8 +9,15 @@ function errSummary(d){
  return `tổng kết phiên chạy · ${d.total} lỗi`+(top(d.by_ecode)?` — mã lỗi: ${top(d.by_ecode)}`:"")
   +` — loại: ${top(d.by_kind)} (chi tiết + traceback: sổ lỗi errors.jsonl)`;
 }
+function gameUpdate(e){
+ const d=e.detail||{};
+ if(e.kind==="game_updated") return `đã cập nhật dữ liệu game lên ${d.scripts_version||"bản mới"} — agent khởi động lại trên dữ liệu mới`;
+ return d.ok ? `cập nhật dữ liệu game: ${d.detail||"xong"}` : `chưa cập nhật được dữ liệu game: ${d.detail||"lỗi"}`;
+}
 function line(e){
  if(e.kind==="error_summary") return errSummary(e.detail);
+ if(e.kind==="game_update" || e.kind==="game_updated") return gameUpdate(e);
+ if(e.kind==="login_security_required") return "máy chủ từ chối đăng nhập: xác minh đăng nhập thất bại (500114)";
  return e.kind==="tick"
   ? ("tick "+e.i+" · "+((e.fired||[]).join(", ")||"—"))
   : (e.kind+(e.detail?(" · "+fmt(e.detail)):""));

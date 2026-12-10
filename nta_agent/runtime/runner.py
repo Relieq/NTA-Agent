@@ -5,11 +5,11 @@ import json
 import sys
 
 from nta_agent.data.config import GameConfig
-from nta_agent.execution.agent import Agent
+from nta_agent.execution.agent import LOGIN_SECURITY, VERSION_REJECTED, Agent, GameDataUpdated
 from nta_agent.execution.captcha import CaptchaSolver
 from nta_agent.execution.heuristics import RuleEngine
 from nta_agent.io.adb import DeviceManager
-from nta_agent.io.api.client import ServerConfig
+from nta_agent.io.api.client import ApiError, ServerConfig
 from nta_agent.io.api.session import GameSession
 from nta_agent.io.bootstrap import make_token_refresher
 from nta_agent.runtime.config import RuntimeConfig
@@ -51,12 +51,51 @@ def build_session(cfg: RuntimeConfig) -> GameSession:
     return session
 
 
+def _game_updater() -> dict:
+    """Agent.version_updater: fetch + extract the published game data if it is newer."""
+    from nta_agent import gameupdate
+    return gameupdate.update_if_newer()
+
+
+def _reset_sim() -> None:
+    try:
+        from nta_agent.execution.predictors.sim_bridge import reset_bridge
+        reset_bridge()
+    except Exception:
+        pass
+
+
+def _update_after_rejection(err, log, updater=None) -> bool:
+    """A login refused with ecode 500060 before the loop started: try the update once.
+    True when the new data is in place (the caller starts over)."""
+    if VERSION_REJECTED not in str(err):
+        return False
+    try:
+        res = (updater or _game_updater)() or {}
+    except Exception as e:
+        res = {"ok": False, "detail": f"cập nhật dữ liệu game lỗi: {e}"}
+    log.append("game_update", res)
+    if res.get("ok"):
+        _reset_sim()
+        log.append("game_updated", res)
+        return True
+    return False
+
+
 def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> None:
     log = EventLog(cfg.event_log_path)
     if session is None:
         # between matches the account has no server: wait for the one it applied to
         from nta_agent.runtime.lobby import wait_for_match
-        session = wait_for_match(cfg, build_session, on_event=log.append)
+        try:
+            session = wait_for_match(cfg, build_session, on_event=log.append)
+        except ApiError as e:
+            # the game updated before this start: update the data, then start over on it
+            if _update_after_rejection(e, log):
+                return True
+            if LOGIN_SECURITY in str(e):
+                log.append("login_security_required", str(e))
+            raise
         log.append("started", {"host": cfg.host})
     from nta_agent.execution.profile import load_profile
     profile = load_profile(cfg.profile_path)  # shared by the rules and the brain
@@ -65,7 +104,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     from nta_agent.execution.health import HealthMonitor
     health = HealthMonitor(stale_after=getattr(cfg, "stale_after", 90.0))
     agent = Agent(session, engine, max_backoff=cfg.max_backoff, on_event=log.append,
-                  health=health)
+                  health=health, version_updater=_game_updater)
 
     try:
         config = GameConfig.load()
@@ -484,6 +523,12 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         # the match ended under us (season over): start over — wait for the next match
         match_over = True
         log.append("match_over")
+    except GameDataUpdated as e:
+        # ecode 500060 -> the newer game data is in place: start over so config, protocol
+        # schema and battle engine are reloaded and the login declares the new version
+        match_over = True
+        _reset_sim()
+        log.append("game_updated", e.result)
     except KeyboardInterrupt:
         log.append("interrupted")
     except Exception as e:  # last-resort: record why the loop died before re-raising

@@ -118,3 +118,34 @@ def test_read_forts_view_passes_forts_under_construction(tmp_path):
                       "need_s": 1800}], "scanned_at": 100}), encoding="utf-8")
     v = read_forts_view(cfg)
     assert v["building"][0]["index"] == 79772 and v["scanned_at"] == 100
+
+
+def _events(cfg, rows):
+    p = Path(cfg.event_log_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+
+
+def test_read_alerts_login_block_security_then_cleared(tmp_path):
+    from nta_agent.dashboard.server import read_alerts
+    cfg = RuntimeConfig(distinct_id="x", log_dir=tmp_path)
+    _events(cfg, [{"ts": 1, "kind": "started"},
+                  {"ts": 2, "kind": "login_security_required",
+                   "detail": "lobby/HD_TryLogin: ecode.500114"}])
+    lb = read_alerts(cfg)["login_block"]
+    assert lb["reason"] == "security" and lb["ts"] == 2
+    _events(cfg, [{"ts": 2, "kind": "login_security_required", "detail": "x"},
+                  {"ts": 3, "kind": "recovered"}])
+    assert read_alerts(cfg)["login_block"] is None      # logged in again -> no banner
+
+
+def test_read_alerts_login_block_version_not_updatable(tmp_path):
+    from nta_agent.dashboard.server import read_alerts
+    cfg = RuntimeConfig(distinct_id="x", log_dir=tmp_path)
+    _events(cfg, [{"ts": 5, "kind": "game_update",
+                   "detail": {"ok": False, "skipped": True, "detail": "trang tải vẫn là bản 4.6.1"}}])
+    lb = read_alerts(cfg)["login_block"]
+    assert lb["reason"] == "version" and "4.6.1" in lb["detail"]
+    _events(cfg, [{"ts": 5, "kind": "game_update", "detail": {"ok": False, "detail": "x"}},
+                  {"ts": 6, "kind": "game_updated", "detail": {"ok": True}}])
+    assert read_alerts(cfg)["login_block"] is None
