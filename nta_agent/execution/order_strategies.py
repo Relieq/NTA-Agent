@@ -6,6 +6,10 @@ tactically-meaningful orderings rather than all N! permutations.
 """
 from __future__ import annotations
 
+# Armies one cell takes (engine DEFAULT_MAX_ARMY_COUNT; a city cell's city.max_army). The
+# server refuses an occupy that sends more with ecode.500081 "armies are enough to go".
+MAX_ARMIES_PER_CELL = 5
+
 
 def is_archer_army(army: dict) -> bool:
     """True if a majority of the army's pawns are archers (PawnType 3, id 33xx)."""
@@ -16,7 +20,8 @@ def is_archer_army(army: dict) -> bool:
     return archers * 2 > len(pawns)
 
 
-def candidate_orders(group: list[dict], order: str = "auto") -> list[tuple[str, list[dict]]]:
+def candidate_orders(group: list[dict], order: str = "auto",
+                     max_armies: int = MAX_ARMIES_PER_CELL) -> list[tuple[str, list[dict]]]:
     """A few candidate (label, ordered-armies) plans for a group of armies.
 
     ``order`` is the brain's tactic policy (``occupy.policy.order``):
@@ -26,7 +31,8 @@ def candidate_orders(group: list[dict], order: str = "auto") -> list[tuple[str, 
       absorbs the opening exchange).
     - ``"dps_first"``: force archers to lead (the 1-tile max-damage tactic).
     Single-army plans are always offered too (a lone army that wins uses fewer
-    troops); a forced order never suppresses them.
+    troops); a forced order never suppresses them. A multi-army order keeps its first
+    ``max_armies`` armies (the lead and the next ones) — the cell takes no more.
     """
     if not group:
         return []
@@ -42,12 +48,15 @@ def candidate_orders(group: list[dict], order: str = "auto") -> list[tuple[str, 
         out.append(("tanks-first", others + archers))
     else:
         out.append(("as-selected", list(group)))
+    cap = max(1, int(max_armies))
+    out = [(label, ordered[:cap]) for label, ordered in out]
     for a in group:
         out.append((f"single:{a.get('uid')}", [a]))
     return out
 
 
-def colocated_orders(group: list[dict], order: str = "auto") -> list[tuple[str, list[dict]]]:
+def colocated_orders(group: list[dict], order: str = "auto",
+                     max_armies: int = MAX_ARMIES_PER_CELL) -> list[tuple[str, list[dict]]]:
     """Candidate orders that never mix armies from different cells.
 
     The sim models the engine's real arrival schedule: the lead army fights at
@@ -68,7 +77,7 @@ def colocated_orders(group: list[dict], order: str = "auto") -> list[tuple[str, 
     out: list[tuple[str, list[dict]]] = []
     seen: set[tuple[str, ...]] = set()
     for idx in sorted(by_index):
-        for label, ordered in candidate_orders(by_index[idx], order):
+        for label, ordered in candidate_orders(by_index[idx], order, max_armies):
             key = tuple(str(a.get("uid")) for a in ordered)
             if key in seen:
                 continue

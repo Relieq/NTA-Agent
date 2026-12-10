@@ -17,6 +17,8 @@ function gameUpdate(e){
 function line(e){
  if(e.kind==="error_summary") return errSummary(e.detail);
  if(e.kind==="game_update" || e.kind==="game_updated") return gameUpdate(e);
+ if(e.kind==="occupy_refused"){ const d=e.detail||{}, why={"500081":"quá số đội ô nhận được","500080":"có đội đang ở Thao Trường"}[d.ecode]||("mã "+d.ecode);
+  return `máy chủ từ chối chiếm ô (${(d.target_xy||[]).join(",")}): ${why} — ${(d.armies||[]).length} đội`; }
  if(e.kind==="login_security_required") return "máy chủ từ chối đăng nhập: xác minh đăng nhập thất bại (500114)";
  return e.kind==="tick"
   ? ("tick "+e.i+" · "+((e.fired||[]).join(", ")||"—"))
