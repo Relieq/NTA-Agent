@@ -204,3 +204,28 @@ def test_applied_edits_are_described_in_words(tmp_path):
                             "revive": {"enabled": True}, "army": {"strike_target": []}})
     assert "Kiểu mở rộng đất → spiral" in lines and "Ưu tiên nhặt rương → tắt" in lines
     assert "Tự hồi sinh lính → bật" in lines and "Huỷ mục tiêu gom quân" in lines
+
+
+def test_spelled_out_rename_chain_is_parsed_not_guessed(tmp_path):
+    """The player's own sentence (2026-12-11): the LLM gave 'Đội 5' to D3 instead of Đội 4,
+    the guard then asked 'which army?' although every army was named. Spelled-out pairs
+    are parsed — the LLM's pick is ignored — and proposed for confirmation."""
+    cfg = _cfg(tmp_path)
+    Path(cfg.profile_path).parent.mkdir(parents=True, exist_ok=True)
+    cung = [{"id": 3303}] * 9
+    Path(cfg.armies_path).write_text(json.dumps(
+        [{"uid": f"u{n}", "name": f"Đội {n}", "index": 1, "pawns": cung} for n in "2345"]
+        + [{"uid": "d3", "name": "D3", "index": 1, "pawns": cung}], ensure_ascii=False),
+        encoding="utf-8")
+
+    def wrong_llm(digest, profile, instruction=None, history=None):
+        return {"army_renames": [{"uid": "u2", "name": "Đội 3", "pawn": 3303},
+                                 {"uid": "u3", "name": "Đội 4", "pawn": 3303},
+                                 {"uid": "d3", "name": "Đội 5", "pawn": 3303},
+                                 {"uid": "u5", "name": "Đội 6", "pawn": 3303}]}
+
+    out = handle_chat(cfg, "Đổi tên các đội như sau: Đội 2 -> Đội 3, Đội 3 -> Đội 4, "
+                           "Đội 4 -> Đội 5, Đội 5 -> Đội 6", history=[], propose=wrong_llm)
+    assert out["question"] == "" and out["needs_confirm"] is True
+    assert [(r["current_name"], r["name"]) for r in out["renames"]] == [
+        ("Đội 2", "Đội 3"), ("Đội 3", "Đội 4"), ("Đội 4", "Đội 5"), ("Đội 5", "Đội 6")]

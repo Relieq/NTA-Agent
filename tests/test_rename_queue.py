@@ -71,3 +71,45 @@ def test_already_named_is_done_without_a_request(tmp_path):
     acts = Acts([_army("a", name="D5")])
     q.process(acts, lambda k, d: None)
     assert acts.calls == [] and q.pending() == {}
+
+
+class StrictActs(Acts):
+    """Like the game: a name another army already holds is refused (ecode.500061)."""
+    def rename_army(self, index, uid, name):
+        if any(a["name"] == name and a["uid"] != uid for a in self.armies):
+            self.calls.append((index, uid, name))
+            raise RuntimeError("game/HD_ModifyAmryName: ecode.500061")
+        super().rename_army(index, uid, name)
+
+
+def test_a_rename_chain_runs_from_the_free_end(tmp_path):
+    """'Đội 2..5 -> Đội 3..6': each new name is held by the next army until it is renamed
+    too. Sent in the player's order, 2->3 hit 500061 and was dropped for good."""
+    q = RenameQueue(tmp_path / "pr.json")
+    for old, new in (("2", "3"), ("3", "4"), ("4", "5"), ("5", "6")):
+        q.add(f"u{old}", f"Đội {new}")
+    armies = [_army(f"u{n}", f"Đội {n}") for n in "2345"]
+    acts, events = StrictActs(armies), []
+    q.process(acts, lambda k, d: events.append(k))
+    assert {a["uid"]: a["name"] for a in armies} == {
+        "u2": "Đội 3", "u3": "Đội 4", "u4": "Đội 5", "u5": "Đội 6"}
+    assert "rename_failed" not in events and q.pending() == {}
+
+
+def test_a_swap_goes_through_a_temporary_name(tmp_path):
+    q = RenameQueue(tmp_path / "pr.json")
+    q.add("a", "D2")
+    q.add("b", "D1")
+    armies = [_army("a", "D1"), _army("b", "D2")]
+    acts, events = StrictActs(armies), []
+    q.process(acts, lambda k, d: events.append(k))
+    assert {a["uid"]: a["name"] for a in armies} == {"a": "D2", "b": "D1"}
+    assert "rename_failed" not in events and q.pending() == {}
+
+
+def test_a_name_held_by_an_army_not_being_renamed_still_fails(tmp_path):
+    q = RenameQueue(tmp_path / "pr.json")
+    q.add("a", "D2")
+    acts, events = StrictActs([_army("a", "D1"), _army("b", "D2")]), []
+    q.process(acts, lambda k, d: events.append(k))
+    assert events == ["rename_failed"] and q.pending() == {}
