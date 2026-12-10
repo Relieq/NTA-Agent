@@ -475,8 +475,18 @@ export default {
   const digDismiss=()=>digCmd("dismiss");
   const digReplan=()=>digCmd("replan");
 
-  onMounted(()=>{ const cv=canvas.value; if(cv) cv.addEventListener("wheel", onWheel, {passive:false}); });
-  onUnmounted(()=>{ const cv=canvas.value; if(cv) cv.removeEventListener("wheel", onWheel); });
+  // The canvas fills its card (CSS size); keep its pixel buffer equal to the size it is shown at,
+  // so cells stay crisp and the view keeps its centre when the window is resized.
+  let ro=null;
+  function syncSize(){ const cv=canvas.value; if(!cv) return;
+   const w=Math.round(cv.clientWidth), h=Math.round(cv.clientHeight);
+   if(!w || !h || (w===cv.width && h===cv.height)) return;
+   originX += (w-cv.width)/2; originY += (h-cv.height)/2;
+   cv.width=w; cv.height=h; render(); }
+  onMounted(()=>{ const cv=canvas.value; if(!cv) return;
+   cv.addEventListener("wheel", onWheel, {passive:false});
+   syncSize(); if(window.ResizeObserver){ ro=new ResizeObserver(syncSize); ro.observe(cv); } });
+  onUnmounted(()=>{ const cv=canvas.value; if(cv) cv.removeEventListener("wheel", onWheel); if(ro) ro.disconnect(); });
 
   return { marks, markCount, clearMarks, editRoute, drawHint, canvas, tip, sel, built, onDown, onMove, onUp, onLeave, zoomBtn, recenterBtn, fitBtn, buildFort,
            dig, digBuffer, digMsg, digHere, digConfirm, digCancel, digDismiss, digReplan, fmtDur, DIG_STATE, DIG_REASON,
