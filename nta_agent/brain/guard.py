@@ -449,11 +449,13 @@ _TRAILING_FILLER = re.compile(
     re.IGNORECASE)
 
 
-def explicit_renames(instruction, armies) -> list[dict] | None:
+def explicit_renames(instruction, armies, missing: list | None = None) -> list[dict] | None:
     """Renames the player SPELLED OUT, parsed instead of guessed: pairs ("Đội 2 -> Đội 3,
     Đội 3 thành Đội 4", "D1 thành Tank A và D3 thành Cung B") or a range ("Đội 2-5 thành
     Đội 3-6"). Every source must be the exact name of exactly one army; otherwise None
     (a description like "đội rìu khiên" stays the LLM's job, under rename_ambiguity).
+    ``missing``: a list that receives the spelled-out source NAMES no army carries
+    ("Đội 2" after the composer renamed it), so the player is told exactly that.
 
     Why: given "Đội 2 -> Đội 3, ..., Đội 4 -> Đội 5" the LLM renamed D3 instead of Đội 4
     (2026-12-11) — a choice that needs no model at all."""
@@ -471,12 +473,18 @@ def explicit_renames(instruction, armies) -> list[dict] | None:
         a, b, c, d = (int(m.group(k)) for k in "abcd")
         if b <= a or d - c != b - a:
             return None
-        out = []
+        out, lost = [], []
         for i in range(b - a + 1):
-            uid = uid_of(f"{m.group('p')} {a + i}")
+            src = f"{m.group('p')} {a + i}"
+            uid = uid_of(src)
             if uid is None:
-                return None
+                lost.append(src)
+                continue
             out.append({"uid": uid, "name": f"{m.group('q').strip()} {c + i}"})
+        if lost:
+            if missing is not None:
+                missing.extend(lost)
+            return None
         return out
     out, seen = [], set()
     for chunk in re.split(r"[,;\n]|\bvà\b|\band\b", text, flags=re.IGNORECASE):
@@ -487,6 +495,11 @@ def explicit_renames(instruction, armies) -> list[dict] | None:
         uid = next((u for k in range(1, min(len(words), 4) + 1)
                     if (u := uid_of(" ".join(words[-k:]))) is not None), None)
         new = _TRAILING_FILLER.sub("", parts[1]).strip(" .!?:\"'“”")
+        if uid is None and missing is not None and words:
+            # an army-name-like source ("Đội 2", "D7") that no army carries
+            last = words[-2:] if len(words) >= 2 and words[-1].isdigit() else words[-1:]
+            if re.fullmatch(r"[^\W_]*\d+", "".join(last)):
+                missing.append(" ".join(last))
         if uid is None or not new or uid in seen:
             return None
         seen.add(uid)
