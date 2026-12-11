@@ -98,3 +98,34 @@ def test_locked_type_named_in_the_sentence_is_not_resurrected():
 def test_names_the_llm_garbled_are_dropped_when_counts_do_not_add_up():
     st, _ = sanitize_strike(WRONG, U2, "tạo 1 đội đao khiên và 4 đội IMP", N2, aliases=AL)
     assert all("names" not in t for t in st)
+
+
+# --- "tạo THÊM 1 đội X": additive, on top of the X armies the player already has ------- #
+NAMES_ST = {**NAMES, 3106: "Lính Song Thương"}
+
+
+def test_them_adds_to_the_armies_already_held_and_keeps_their_names():
+    """A goal means 'N armies of X in total': 'thêm 1 đội Song Thương' became a goal of 1,
+    the composer picked the full Song Thương army already there and was done at once."""
+    st, notes = sanitize_strike(
+        [{"pawn_id": 3106, "armies": 1, "size": 9, "names": ["Đội 6"]}],
+        {3106}, "tạo thêm 1 đội Song Thương tên Đội 6", NAMES_ST,
+        keep={3106: ["Đội 1"]})
+    assert st[0]["armies"] == 2
+    assert st[0]["names"] == ["Đội 1", "Đội 6"]          # the old army keeps its name
+    assert any("giữ" in n.lower() and "Đội 1" in n and "thêm 1" in n for n in notes)
+
+
+def test_them_without_names_and_without_any_existing_army():
+    st, _ = sanitize_strike([{"pawn_id": 3106, "armies": 1, "size": 9}], {3106},
+                            "tạo thêm 1 đội Song Thương", NAMES_ST, keep={3106: ["Đội 1"]})
+    assert st[0]["armies"] == 2 and st[0]["names"] == ["Đội 1"]
+    st, _ = sanitize_strike([{"pawn_id": 3106, "armies": 1, "size": 9}], {3106},
+                            "tạo thêm 1 đội Song Thương", NAMES_ST, keep={})
+    assert st[0]["armies"] == 1
+
+
+def test_without_them_the_count_is_the_total():
+    st, _ = sanitize_strike([{"pawn_id": 3106, "armies": 2, "size": 9}], {3106},
+                            "tạo 2 đội Song Thương", NAMES_ST, keep={3106: ["Đội 1"]})
+    assert st[0]["armies"] == 2 and "names" not in st[0]

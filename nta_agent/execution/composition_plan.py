@@ -54,7 +54,10 @@ def _assign(target: list[dict], armies: list[dict], reserved: set,
     used: set = set()
     assign: list[dict] = []
     for pid, sz in _slots(target):
-        cands = sorted((a for a in pool if a["uid"] not in used),
+        # an army holding NONE of the slot's type is never converted (live 2026-12-11: a
+        # 9 Đao Khiên army was picked for a Song Thương slot and 8 of its pawns were about
+        # to be dismissed) — such a slot is a new army, recruited fresh (uid None)
+        cands = sorted((a for a in pool if a["uid"] not in used and _count(a, pid) > 0),
                        key=lambda a, pid=pid: (
                            not (a["uid"] in persisted and _count(a, pid) > 0),
                            -_count(a, pid), str(a["uid"])))

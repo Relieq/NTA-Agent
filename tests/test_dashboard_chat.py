@@ -229,3 +229,25 @@ def test_spelled_out_rename_chain_is_parsed_not_guessed(tmp_path):
     assert out["question"] == "" and out["needs_confirm"] is True
     assert [(r["current_name"], r["name"]) for r in out["renames"]] == [
         ("Đội 2", "Đội 3"), ("Đội 3", "Đội 4"), ("Đội 4", "Đội 5"), ("Đội 5", "Đội 6")]
+
+
+def test_them_keeps_the_army_already_there_and_adds_one(tmp_path):
+    """'tạo thêm 1 đội Song Thương' with a full Song Thương army on hand: the goal is 2
+    armies (keep 'Đội 1', a new 'Đội 6'), not 1 — which the existing army already met."""
+    cfg = _cfg(tmp_path)
+    Path(cfg.profile_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(cfg.snapshot_path).write_text(
+        json.dumps({"player": {"pawn_slots": [3106, 3305]}}), encoding="utf-8")
+    Path(cfg.armies_path).write_text(json.dumps([
+        {"uid": "A", "name": "Đội 1", "index": 1, "pawns": [{"id": 3106}] * 9},
+        {"uid": "B", "name": "D2", "index": 1, "pawns": [{"id": 3305}] * 9},
+    ], ensure_ascii=False), encoding="utf-8")
+
+    def llm(digest, profile, instruction=None, history=None):
+        return {"army": {"strike_target": [
+            {"pawn_id": 3106, "armies": 1, "size": 9, "names": ["Đội 6"]}]}}
+
+    out = handle_chat(cfg, "tạo thêm 1 đội Song Thương tên Đội 6", history=[], propose=llm)
+    t = out["strike"]["targets"]
+    assert [(x["pawn_id"], x["armies"], x["names"]) for x in t] == [(3106, 2, ["Đội 1", "Đội 6"])]
+    assert any("Đội 1" in n for n in out["notices"])

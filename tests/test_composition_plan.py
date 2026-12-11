@@ -221,7 +221,21 @@ def test_purged_pawn_goes_to_the_short_strike_army_of_its_own_type():
 def test_leftover_is_dismissed_only_when_nobody_needs_it():
     from nta_agent.execution.composition_plan import plan_composition_step
     target = [{"pawn_id": 3201, "armies": 1, "size": 9}, {"pawn_id": 3305, "armies": 2, "size": 9}]
-    armies = [_ar("A", [3201] * 9), _ar("D2", [3201, 3305]), _ar("D3", [3201])]   # A is full
-    plan = plan_composition_step(target, armies, 100, ["A", "D2", "D3"], set(), {3201, 3305},
+    armies = [_ar("A", [3201] * 9), _ar("D2", [3201, 3305])]   # A is full, no donor has room
+    plan = plan_composition_step(target, armies, 100, ["A", "D2"], set(), {3201, 3305},
                                  army_cap=0, pawn_cap=9)
     assert any(a["op"] == "dismiss_pawn" and a["army"] == "D2" for a in plan["actions"])
+
+
+def test_an_army_with_none_of_the_type_is_not_converted():
+    """Live 2026-12-11: the only Song Thương army sat in the formation group (reserved), so
+    the goal '1 đội Song Thương' took D1 — 9 Đao Khiên, 0 Song Thương — and planned to
+    DISMISS 8 of them to make room. A slot no army holds any of its type is a NEW army."""
+    dk = [{"uid": f"k{i}", "id": 3201, "lv": 1} for i in range(9)]
+    armies = [{"uid": "D1", "index": 7, "pawns": dk},
+              {"uid": "G", "index": 7, "pawns": [{"uid": f"s{i}", "id": 3106} for i in range(9)]}]
+    plan = plan_composition_step([{"pawn_id": 3106, "armies": 1, "size": 9}], armies, 7,
+                                 [], {"G"}, {3106, 3201}, army_cap=0)
+    assert not any(a["op"] == "dismiss_pawn" for a in plan["actions"])
+    assert plan["assign"] == []
+    assert plan["actions"] == [{"op": "recruit", "pawn_id": 3106, "army": None, "count": 9}]
