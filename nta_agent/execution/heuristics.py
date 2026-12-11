@@ -3360,6 +3360,8 @@ class ArmyComposer:
     _plan: object = None
     _blocked_notified: bool = False
     _cap_notified: bool = False
+    _armycap_notified: bool = False   # 500054 reported once per goal (not every retry)
+    _main_lv: int = 0
     _wait_notified: bool = False
     status_extra: dict = field(default_factory=dict)   # {"waiting": {...}} while short of cereal
     wait_cooldown: int = 12          # ~1 min between affordability re-checks
@@ -3425,6 +3427,7 @@ class ArmyComposer:
         if not target:  # no goal -> release any lock and stand down — even mid-cooldown
             self.locked_uids = set()   # (a cleared blocked goal kept 5 armies locked ~5 min)
             self._strike_uids = []
+            self._armycap_notified = False
             self.cereal_need = 0
             self.assembling = False
             self._cooldown = 0
@@ -3447,6 +3450,7 @@ class ArmyComposer:
         # pawns per army follow the main city (lv4 = 5): a bigger size can't be met
         # yet -> plan to the cap now, keep the goal for later (issue #83)
         cap = _caps.army_pawn_cap(state)
+        self._main_lv = _caps.main_city_lv(state)
         capped = [t for t in target if int(t.get("size", 9) or 9) > cap]
         plan_target = [{**t, "size": min(int(t.get("size", 9) or 9), cap)} for t in target]
         plan = plan_composition_step(plan_target, armies, city, self._strike_uids,
@@ -3601,6 +3605,16 @@ class ArmyComposer:
             msg += f"; nâng Thành Chính lên lv{nxt[0]} để được {nxt[1]} lính/đội"
         return msg
 
+    def _army_count_message(self, have: int) -> str:
+        from nta_agent.execution import caps as _caps
+        lv = int(getattr(self, "_main_lv", 0) or 0)
+        msg = f"đã đủ {have} đội" + (f" — tối đa của Thành Chính lv{lv}" if lv else "")
+        cfg = self._cfg()
+        nxt = _caps.next_army_count_level(cfg, lv, have) if (cfg and lv) else None
+        if nxt:
+            msg += f"; nâng Thành Chính lên lv{nxt[0]} để có {nxt[1]} đội"
+        return msg + ", hoặc gộp/giải tán một đội để có chỗ cho đội mới"
+
     def _name_group(self, actions, target, assign, by_uid, only=None) -> None:
         """Give strike armies the names the player chose. Names are matched per pawn
         type in target order: the i-th army assigned to a type gets that type's i-th
@@ -3701,6 +3715,18 @@ class ArmyComposer:
                     self._cooldown = self.res_cooldown
                     if ecode == "500012":
                         _record_res_block(self, "cereal")  # recruit is cereal-paced
+                    return
+                # A NEW army past the player's army cap (500054) was skipped in silence
+                # every tick (live 2026-12-11: 8/8 armies, the player saw nothing): a
+                # blocked goal, with why and what to do.
+                if op == "recruit" and ecode == "500054" and not a.get("army"):
+                    msg = self._army_count_message(len(armies))
+                    self._cooldown = self.blocked_cooldown
+                    self._status({"active": True, "blocked": True, "done": False,
+                                  "issues": [msg], "strike": self._strike_uids})
+                    if self.on_event and not self._armycap_notified:
+                        self.on_event("composition_blocked", {"issues": [msg]})
+                        self._armycap_notified = True
                     return
                 # Recruiting into a FULL army (500019) is not a benign skip: it looped
                 # every tick for 3 h (#83). Say so and back off.

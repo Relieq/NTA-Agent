@@ -53,6 +53,10 @@ def _assign(target: list[dict], armies: list[dict], reserved: set,
     pool = [a for a in armies if a["uid"] not in reserved or a["uid"] in persisted]
     used: set = set()
     assign: list[dict] = []
+    # A reserved army that already MEETS a slot fills it as-is (nothing is moved out of it,
+    # it is not rallied): live 2026-12-11 the only full Song Thương army sat in the
+    # formation group, and 'thêm 1 đội' (= 2 in total) asked for two NEW armies.
+    # Only for a slot nothing else can fill (it would otherwise be a NEW army).
     for pid, sz in _slots(target):
         # an army holding NONE of the slot's type is never converted (live 2026-12-11: a
         # 9 Đao Khiên army was picked for a Song Thương slot and 8 of its pawns were about
@@ -67,6 +71,14 @@ def _assign(target: list[dict], armies: list[dict], reserved: set,
             assign.append({"uid": a["uid"], "pawn_id": pid, "size": sz})
         else:
             assign.append({"uid": None, "pawn_id": pid, "size": sz})
+    for row in assign:
+        if row["uid"] is None:
+            full = sorted((a for a in armies if a["uid"] in reserved and a["uid"] not in used
+                           and _count(a, row["pawn_id"]) >= row["size"]),
+                          key=lambda a: str(a["uid"]))
+            if full:
+                row["uid"] = full[0]["uid"]
+                used.add(row["uid"])
     return assign
 
 
@@ -97,7 +109,9 @@ def plan_composition_step(target, armies, city_index, strike_uids, reserved_uids
     needed_types = {int(t["pawn_id"]) for t in target}
     scatter: list[str] = []
     for a in assign:
-        if a["uid"] and by_uid[a["uid"]].get("index") != city_index:
+        # a strike army that is already complete needs nothing at the city: leave it be
+        if (a["uid"] and by_uid[a["uid"]].get("index") != city_index
+                and _count(by_uid[a["uid"]], a["pawn_id"]) < a["size"]):
             scatter.append(a["uid"])
     for d in donors:
         if d.get("index") != city_index and any(_count(d, pid) for pid in needed_types):
