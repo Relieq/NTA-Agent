@@ -633,7 +633,8 @@ def _requested_counts(instruction: str, pawn_names: dict, aliases: dict) -> list
 
 
 def sanitize_strike(strike, unlocked, instruction: str, pawn_names: dict | None = None,
-                    trust_size: bool = False, aliases: dict | None = None):
+                    trust_size: bool = False, aliases: dict | None = None,
+                    keep: dict | None = None):
     """Validate a chat-proposed ``army.strike_target`` BEFORE it is shown for
     confirmation. Returns ``(clean, notes)``:
 
@@ -647,7 +648,10 @@ def sanitize_strike(strike, unlocked, instruction: str, pawn_names: dict | None 
     * each entry gets a readable ``name`` (pawn type) for the confirm card;
     * the armies-per-type counts, their order and the names are cross-checked against the
       player's own sentence (``aliases`` = {pawn_id: [nicknames]}): a small model swapped
-      '1 đội đao khiên + 4 đội IMP' into 4 + 1 and mangled the names (live 2026-10-03).
+      '1 đội đao khiên + 4 đội IMP' into 4 + 1 and mangled the names (live 2026-10-03);
+    * "tạo THÊM N đội X" is additive: a goal means N armies of X IN TOTAL, so the armies of
+      X the player already has (``keep`` = {pawn_id: [their names]}) are added to the count
+      and keep their names; the names the player gave go to the new armies only.
     """
     names = pawn_names or {}
     # trust_size: re-validating an already-confirmed proposal (size was settled then)
@@ -703,4 +707,15 @@ def sanitize_strike(strike, unlocked, instruction: str, pawn_names: dict | None 
             seq = [f"{rng['p']} {i}" for i in range(int(rng["a"]), int(rng["b"]) + 1)]
             for t in clean:
                 t["names"], seq = seq[:t["armies"]], seq[t["armies"]:]
+    if keep and re.search(r"\bthem\b", _fold(instruction)):
+        for t in clean:
+            old = [str(n) for n in keep.get(t["pawn_id"]) or []]
+            if not old:
+                continue
+            new = t.get("names") or []
+            notes.append(f"Giữ {len(old)} đội {t['name']} đang có ({', '.join(old)}), "
+                         f"tạo thêm {t['armies']} đội"
+                         + (f" ({', '.join(new)})" if new else "") + ".")
+            t["armies"] += len(old)
+            t["names"] = old + new
     return clean, notes

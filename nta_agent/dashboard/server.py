@@ -87,6 +87,22 @@ def _dominant_by_uid(armies) -> dict:
     return out
 
 
+def _held_by_type(armies, goal_uids=()) -> dict:
+    """{pawn_id: [names]} of the armies the player already HAS of each type — full ones
+    (9 of that type), plus those the current goal is still assembling — so 'tạo thêm 1
+    đội X' adds to them instead of re-counting them as the new one."""
+    from nta_agent.execution.composition_plan import _count
+    goal = {str(u) for u in goal_uids or ()}
+    dom = _dominant_by_uid(armies)
+    out: dict = {}
+    for a in armies:
+        uid = str(a.get("uid"))
+        for pid in {int(p.get("id", 0) or 0) for p in (a.get("pawns") or [])}:
+            if _count(a, pid) >= 9 or (uid in goal and dom.get(uid) == str(pid)):
+                out.setdefault(pid, []).append(a.get("name") or uid)
+    return out
+
+
 def _unlocked_pawn_ids(cfg):
     """Pawn types unlocked right now (snapshot player.pawn_slots), or None if unknown.
     Unlocks reset when the main city is re-created — never assume a type."""
@@ -541,7 +557,8 @@ def handle_chat(cfg, message, *, history=None, propose=None):
     strike, notices = ([], [])
     if raw_strike:
         strike, notices = sanitize_strike(raw_strike, unlocked, message, pawn_names,
-                                          aliases=_PAWN_ALIASES)
+                                          aliases=_PAWN_ALIASES,
+                                          keep=_held_by_type(armies, _strike_uids(cfg)))
     notices = list(notices) + dis_notes + move_notes
     if strike:
         # Names the player gave belong to the NEW group (renamed once it's assembled),
