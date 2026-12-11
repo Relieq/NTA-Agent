@@ -233,9 +233,22 @@ def test_an_army_with_none_of_the_type_is_not_converted():
     DISMISS 8 of them to make room. A slot no army holds any of its type is a NEW army."""
     dk = [{"uid": f"k{i}", "id": 3201, "lv": 1} for i in range(9)]
     armies = [{"uid": "D1", "index": 7, "pawns": dk},
-              {"uid": "G", "index": 7, "pawns": [{"uid": f"s{i}", "id": 3106} for i in range(9)]}]
+              {"uid": "G", "index": 7, "pawns": [{"uid": f"s{i}", "id": 3106} for i in range(4)]}]
     plan = plan_composition_step([{"pawn_id": 3106, "armies": 1, "size": 9}], armies, 7,
                                  [], {"G"}, {3106, 3201}, army_cap=0)
     assert not any(a["op"] == "dismiss_pawn" for a in plan["actions"])
     assert plan["assign"] == []
+    assert plan["actions"] == [{"op": "recruit", "pawn_id": 3106, "army": None, "count": 9}]
+
+
+def test_a_full_army_held_by_the_formation_group_still_counts():
+    """Live 2026-12-11: 'tạo thêm 1 đội Song Thương' = 2 armies; the existing full 'Đội 2'
+    sat in the formation group (reserved), so the planner wanted TWO new armies (18
+    pawns). An army that already MEETS a slot fills it as-is — nothing moved, no rally."""
+    full = [{"uid": f"s{i}", "id": 3106} for i in range(9)]
+    armies = [{"uid": "G", "index": 55, "pawns": full},
+              {"uid": "D1", "index": 7, "pawns": [{"uid": f"k{i}", "id": 3201} for i in range(9)]}]
+    plan = plan_composition_step([{"pawn_id": 3106, "armies": 2, "size": 9}], armies, 7,
+                                 [], {"G"}, {3106, 3201}, army_cap=0)
+    assert [a["uid"] for a in plan["assign"]] == ["G"]
     assert plan["actions"] == [{"op": "recruit", "pawn_id": 3106, "army": None, "count": 9}]

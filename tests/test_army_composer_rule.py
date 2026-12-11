@@ -538,3 +538,25 @@ def test_an_army_without_a_single_pawn_of_its_rows_type_keeps_its_name():
     acts.calls.clear()
     r.applies(_state(), acts)
     assert {c[1]: c[2] for c in acts.calls if c[0] == "rename"}.get("stray") == "Đội 3"
+
+
+def test_army_count_cap_is_reported_not_retried_silently():
+    """Live 2026-12-11: 8/8 armies (main city lv12); drilling into a NEW army answered
+    ecode.500054 every tick and the composer skipped it in silence — the player saw
+    nothing at all. It is now a blocked goal that says why and what to do."""
+    from nta_agent.io.api.client import ApiError
+
+    class Full(FakeActions):
+        def drill_pawn(self, *a, **k):
+            raise ApiError("game/HD_DrillPawn: ecode.500054")
+    events, status = [], []
+    r = ArmyComposer(profile=_profile([{"pawn_id": 3202, "armies": 1, "size": 3}]),
+                     on_event=lambda k, d: events.append((k, d)), status_sink=status.append)
+    r._city, r._main_lv = CITY, 12
+    r._plan = {"actions": [{"op": "recruit", "pawn_id": 3202, "army": None, "count": 3}]}
+    acts = Full([_army(f"a{i}", [3101]) for i in range(8)])
+    r.act(acts)
+    assert r._cooldown > 0
+    (_, d), = [e for e in events if e[0] == "composition_blocked"]
+    assert "8 đội" in d["issues"][0] and "lv12" in d["issues"][0]
+    assert status[-1]["blocked"] is True

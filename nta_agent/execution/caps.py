@@ -55,3 +55,27 @@ def next_cap_level(config, lv: int, cap: int, max_lv: int = 30) -> tuple[int, in
         if c > cap:
             return nxt, c
     return None
+
+
+ARMY_COUNT_EFFECT = 11
+DEFAULT_ARMY_COUNT = 4  # engine updateArmyMaxCount fallback
+
+
+def army_count_at(config, lv: int) -> int:
+    """Armies a player may own at main-city level ``lv`` — engine ``updateArmyMaxCount``:
+    effect 11 (ARMY_COUNT) of the main city's buildAttr row, fallback 4 (lv12 = 8,
+    lv14 = 9, ...). Policies can add more; a 500054 refusal is the final word."""
+    try:
+        row = config.table("buildAttr").get(MAIN_CITY_ID * 1000 + int(lv))
+    except Exception:
+        row = None
+    return _effect(row, ARMY_COUNT_EFFECT) or DEFAULT_ARMY_COUNT
+
+
+def next_army_count_level(config, lv: int, count: int, max_lv: int = 30):
+    """(main-city level, army count) of the next raise above ``count``, if any."""
+    for nxt in range(int(lv) + 1, max_lv + 1):
+        c = army_count_at(config, nxt)
+        if c > count:
+            return nxt, c
+    return None
