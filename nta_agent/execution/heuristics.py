@@ -413,6 +413,17 @@ class OccupyCell:
     lessons_source: object = None  # callable -> active lessons (Inc 3 contextual recall)
     dig_source: object = None      # callable -> the dig's next cell or None (DigService)
     _heal_wanted_at: float = 0.0   # when the dig last said its group must go heal (0 = no)
+    # Group strike (user 2026-12-21: "không biết hội quân để đánh"): a rich land (lv>=3) no
+    # co-located part of the farm group can take but the WHOLE group can is taken the dig way —
+    # wait for busy members, gather next to it, swap/heal the wounded, attack together.
+    group_strike: bool = True
+    group_strike_min_lv: int = 3
+    group_strike_top: int = 2          # rich cells checked with the whole group per sweep
+    group_strike_patience_s: float = 2700.0   # locked this long without attacking -> let go
+    group_strike_cool_s: float = 1800.0       # a cell the whole group can't take is left this long
+    _group_target: object = None       # (cell, locked_at)
+    _group_skip: dict = field(default_factory=dict)  # cell -> retry-after (hard / gave up)
+    _group_eval: dict = field(default_factory=dict)  # (cell, roster) -> (verdict, at)
     ally_frontier_max: int = 40    # cells touching ally land probed per sweep (one request each)
     dig_hard_sink: object = None   # callable(cell): the dig group can't win it now
     dig_live_source: object = None  # callable -> bool: a dig is on (reserve its group)
@@ -785,6 +796,123 @@ class OccupyCell:
         self._heal_wanted_at = 0.0   # healthy enough to dig on: no trip home
         return plan
 
+    def _land_lv(self, cand) -> int:
+        cfg = self._config()
+        if cfg is None or not getattr(cand, "land_id", 0):
+            return 0
+        try:
+            return int((cfg.table("land").get(int(cand.land_id)) or {}).get("lv", 0) or 0)
+        except Exception:
+            return 0
+
+    def _group_members(self, all_armies, excluded) -> list:
+        grp = self._dig_group()
+        return [a for a in (all_armies or []) if str(a.get("uid")) in grp
+                and (a.get("pawns") or []) and str(a.get("uid")) not in excluded]
+
+    def _whole_group_wins(self, cand, members, predict, max_loss) -> bool:
+        """The whole group, healed and standing together, takes ``cand`` within max_loss."""
+        import time as _time
+
+        from nta_agent.execution.advisor import Plan
+        from nta_agent.execution.occupy_planner import full_hp_pawns
+        from nta_agent.execution.order_strategies import colocated_orders
+        roster = tuple(sorted((str(a.get("uid")), len(a.get("pawns") or [])) for a in members))
+        key = (int(cand.index), roster)
+        hit = self._group_eval.get(key)
+        if hit is not None and _time.time() - hit[1] < 1800:
+            return hit[0]
+        healed = [{**a, "index": int(cand.index), "pawns": full_hp_pawns(a.get("pawns") or [])}
+                  for a in members]
+        order = "auto"
+        if self.profile is not None:
+            order = (self.profile.occupy.get("policy") or {}).get("order") or "auto"
+        ok = False
+        for label, armies in colocated_orders(healed, order):
+            if len(armies) < len(members):
+                continue
+            try:
+                pr = predict(Plan(armies=armies, target=int(cand.index), label=label,
+                                  prediction=None))
+            except Exception:
+                pr = None
+            if pr is not None and pr.win and pr.loss_percent <= max_loss:
+                ok = True
+                break
+        self._group_eval[key] = (ok, _time.time())
+        return ok
+
+    def _group_strike(self, cands, plans_for, predict, actions, state, excluded):
+        """One step of the group strike. Returns a Plan (attack now), "gather"/"balance"
+        (the move is set up), "wait" (the group is kept for its target) or None (no target:
+        farm as usual)."""
+        import time as _time
+
+        from nta_agent.execution.advisor import best_plan
+        from nta_agent.execution.army_health import leveling_pawn_uids
+        now = _time.time()
+        by_index = {int(c.index): c for c in cands}
+        max_loss = float(self.profile.occupy.get("max_loss", 0) or 0) if self.profile else 0.0
+
+        def say(kind, cell, **kw):
+            if self.on_event:
+                self.on_event(kind, {"cell": cell, "xy": [cell % 600, cell // 600], **kw})
+
+        if self._group_target is not None:
+            cell, at = self._group_target
+            if cell not in by_index:            # ours now (or no longer attackable)
+                self._group_target = None
+                say("group_strike_done", cell)
+            elif now - at > self.group_strike_patience_s:
+                self._group_target = None
+                self._group_skip[cell] = now + self.group_strike_cool_s
+                say("group_strike_drop", cell, why="chờ nhóm quá lâu")
+        try:
+            all_armies = actions.get_player_armys()
+        except Exception:
+            all_armies = []
+        members = self._group_members(all_armies, excluded)
+        if len(members) < 2:
+            self._group_target = None
+            return None
+        if self._group_target is None:
+            rich = [c for c in cands if self._land_lv(c) >= self.group_strike_min_lv
+                    and self._group_skip.get(int(c.index), 0) <= now]
+            cfg = self._config()
+            from nta_agent.execution.expansion import land_value
+            rich.sort(key=lambda c: (-(land_value(cfg, c.land_id) if cfg else 0),
+                                     self._city_dist(c.index)))
+            checked = 0
+            for c in rich:
+                part = best_plan([c], plans_for, predict, distance=self._plan_dist)
+                if part is not None and part.prediction.win \
+                        and part.prediction.loss_percent <= max_loss:
+                    continue                   # a part of the group can: plain expansion takes it
+                if checked >= self.group_strike_top:
+                    break
+                checked += 1
+                if self._whole_group_wins(c, members, predict, max_loss):
+                    self._group_target = (int(c.index), now)
+                    say("group_strike", int(c.index), lv=self._land_lv(c),
+                        armies=[a.get("name") or a.get("uid") for a in members])
+                    break
+            if self._group_target is None:
+                return None
+        cell = self._group_target[0]
+        hard = []
+        sink, self.dig_hard_sink = self.dig_hard_sink, hard.append
+        try:
+            res = self._dig_select(cands, plans_for, predict, cell, all_armies=all_armies,
+                                   busy_pawns=leveling_pawn_uids(state))
+        finally:
+            self.dig_hard_sink = sink
+        if hard:                               # the assembled group still can't: leave it
+            self._group_target = None
+            self._group_skip[cell] = now + self.group_strike_cool_s
+            say("group_strike_drop", cell, why="cả nhóm vẫn không đánh sạch được")
+            return None
+        return "wait" if res is None else res
+
     def dig_heal_wanted(self, ttl: float = 300.0) -> bool:
         """True while the dig has said its group can't take the next cell until it heals.
         Only then may HealRouting send dig-group armies home — a wound the sim still
@@ -1040,6 +1168,21 @@ class OccupyCell:
             pred.source = "stats"
             return pred
 
+        # one prediction per (cell, armies, order) a sweep: the group strike and the expansion
+        # ranking ask about the same plans
+        _raw_predict, _memo = predict, {}
+
+        def predict(plan):
+            # pawns too: a "healed" copy of the same armies must not get the wounded verdict
+            key = (int(plan.target), plan.label,
+                   tuple((str(a.get("uid")), int(a.get("index", 0) or 0),
+                          repr([(p.get("uid"), p.get("id"), p.get("hp"))
+                                for p in a.get("pawns") or []]))
+                         for a in plan.armies))
+            if key not in _memo:
+                _memo[key] = _raw_predict(plan)
+            return _memo[key]
+
         # Selection priority: DEFENSE (claim a border cell an enemy is contesting)
         # > expansion preset > farming loot budget > plain safest-win.
         from nta_agent.execution import expansion as _exp
@@ -1076,8 +1219,19 @@ class OccupyCell:
         if plan is not None:
             kind = "dig_step" if dig_cell is not None else "defend_border"
         elif mode in _exp.MODES:
-            plan = self._expansion_select(cands, plans_for, predict, mode)
-            kind = f"expansion:{mode}"
+            g = None
+            if mode in ("octopus", "hybrid") and self.group_strike and self.profile is not None:
+                g = self._group_strike(cands, plans_for, predict, actions, state,
+                                       reserved | off_limits | self._away_uids())
+            if g in ("gather", "balance"):
+                return True
+            if g is not None and g != "wait":
+                plan, kind = g, "group_strike_attack"
+            else:
+                if g == "wait":                # the group is kept for its target
+                    reserved.update(self._dig_group())
+                plan = self._expansion_select(cands, plans_for, predict, mode)
+                kind = f"expansion:{mode}"
         elif loot_on:
             plan = self._farm_select(cands, plans_for, predict, state)
             kind = "farm_plan"

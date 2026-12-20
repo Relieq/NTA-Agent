@@ -1,0 +1,118 @@
+"""Group strike: a rich land only the WHOLE farm group can take is taken the dig way
+(user 2026-12-21: the agent never gathered the group; the player drew digs by hand)."""
+from types import SimpleNamespace
+
+from nta_agent.execution.advisor import Plan
+from nta_agent.execution.heuristics import OccupyCell
+
+W = 600
+RICH = 100 * W + 105
+EASY = 100 * W + 90
+GROUP = ("g1", "g2", "g3")
+
+
+def _army(uid, at, state=0):
+    return {"uid": uid, "name": uid, "index": at, "state": state,
+            "pawns": [{"uid": f"{uid}-p", "id": 3305, "hp": {0: 100, 1: 100}}]}
+
+
+class Acts:
+    def __init__(self, armies):
+        self.armies = armies
+
+    def get_player_armys(self):
+        return self.armies
+
+
+def _rule(events):
+    prof = SimpleNamespace(occupy={"max_loss": 0, "expansion": "octopus"},
+                           army={"group": list(GROUP), "presets": {}, "active": ""})
+    r = OccupyCell(profile=prof, on_event=lambda k, d=None: events.append((k, d)))
+    r._land_lv = lambda c: 5 if c.index == RICH else 1
+    return r
+
+
+def _cands():
+    return [SimpleNamespace(index=EASY, land_id=1), SimpleNamespace(index=RICH, land_id=9)]
+
+
+def _plans_for(armies):
+    """Co-located armies only: every army alone, plus all armies standing on one cell."""
+    def pf(i):
+        out = [Plan(armies=[a], target=i, label=a["uid"], prediction=None) for a in armies]
+        spots = {a["index"] for a in armies}
+        if len(armies) > 1 and len(spots) == 1:
+            out.append(Plan(armies=list(armies), target=i, label="all", prediction=None))
+        return out
+    return pf
+
+
+def _predict(plan):
+    # an easy cell falls to one army; the rich one only to three together
+    need = 3 if plan.target == RICH else 1
+    return SimpleNamespace(win=len(plan.armies) >= need, loss_percent=0.0, pawn_survival=[])
+
+
+STATE = SimpleNamespace(raw={}, main_city_index=0)
+
+
+def test_a_scattered_group_is_gathered_next_to_the_rich_cell():
+    ev = []
+    r = _rule(ev)
+    armies = [_army("g1", RICH - 1), _army("g2", RICH - 2), _army("g3", RICH - 3)]
+    r._dig_stage = lambda cell, members: RICH - 1
+    out = r._group_strike(_cands(), _plans_for(armies), _predict, Acts(armies), STATE, set())
+    assert out == "gather"
+    assert [k for k, _ in ev][:2] == ["group_strike", "dig_gather"]
+    away, stage, cell = r._rally
+    assert stage == RICH - 1 and cell == RICH and {a["uid"] for a in away} == {"g2", "g3"}
+
+
+def test_the_assembled_group_attacks_together():
+    # (unlocked, a group already standing together is plain expansion's: octopus takes the
+    # richest winnable cell first) — once gathered for its target, it attacks with all
+    import time
+    ev = []
+    r = _rule(ev)
+    r._group_target = (RICH, time.time())
+    armies = [_army(u, RICH - 1) for u in GROUP]
+    out = r._group_strike(_cands(), _plans_for(armies), _predict, Acts(armies), STATE, set())
+    assert isinstance(out, Plan) and out.target == RICH
+    assert {a["uid"] for a in out.armies} == set(GROUP)
+
+
+def test_a_busy_member_means_the_group_waits_for_it():
+    ev = []
+    r = _rule(ev)
+    armies = [_army("g1", RICH - 1), _army("g2", RICH - 1), _army("g3", EASY, state=1)]
+    idle = armies[:2]
+    out = r._group_strike(_cands(), _plans_for(idle), _predict, Acts(armies), STATE, set())
+    assert out == "wait" and r._group_target[0] == RICH
+
+
+def test_no_lock_when_part_of_the_group_can_take_it_or_the_whole_group_cannot():
+    ev = []
+    r = _rule(ev)
+    armies = [_army(u, RICH - 1) for u in GROUP]
+    easy_everywhere = lambda plan: SimpleNamespace(win=True, loss_percent=0.0)
+    assert r._group_strike(_cands(), _plans_for(armies), easy_everywhere,
+                           Acts(armies), STATE, set()) is None
+    never = lambda plan: SimpleNamespace(win=False, loss_percent=100.0)
+    assert r._group_strike(_cands(), _plans_for(armies), never, Acts(armies), STATE, set()) is None
+    assert r._group_target is None and not [k for k, _ in ev if k == "group_strike"]
+
+
+def test_a_taken_target_is_released_and_a_stale_one_is_given_up():
+    ev = []
+    r = _rule(ev)
+    armies = [_army("g1", RICH - 1), _army("g2", RICH - 1), _army("g3", EASY, state=1)]
+    r._group_target = (RICH, 0.0)            # locked long ago, never attacked
+    out = r._group_strike(_cands(), _plans_for(armies[:2]), _predict, Acts(armies), STATE, set())
+    assert ("group_strike_drop" in [k for k, _ in ev]) and r._group_skip.get(RICH)
+    assert out is None                        # cooled down: not picked again at once
+    ev.clear()
+    r2 = _rule(ev)
+    r2._group_target = (RICH, 1e18)
+    r2._group_strike([SimpleNamespace(index=EASY, land_id=1)], _plans_for(armies), _predict,
+                     Acts(armies), STATE, set())
+    assert ev[0][0] == "group_strike_done"
