@@ -537,31 +537,6 @@ def test_occupy_skips_an_army_whose_pawn_is_leveling():
     assert act.calls and all("L" not in uids for _, _, uids in act.calls)
 
 
-def test_occupy_bridges_to_forward_cell_for_far_target():
-    """For a FAR target, act() stages the army at the in-zone owned cell nearest
-    the target (MoveCellArmy) instead of attacking directly this tick."""
-    from types import SimpleNamespace
-    city = 100 * W + 100
-    target = 100 * W + 112          # 12 east — outside the radius-6 zone
-    fwd = 100 * W + 106             # owned, in-zone, near target
-    rule = OccupyCell(radius=1)
-    rule._pending = ([{"uid": "A", "index": city}], target)
-    rule._state_ref = SimpleNamespace(main_city_index=city)
-    rule.territory_source = lambda: ({city + 1, city + 600, fwd, 100 * W + 103}, [city])
-    calls = []
-
-    class Acts:
-        def get_player_armys(self):
-            return [{"uid": "A", "index": city, "state": 0, "pawns": [{"id": 3101}]}]
-        def move_cell_army(self, armies, tgt):
-            calls.append(("move", tgt, [a["uid"] for a in armies]))
-        def occupy_cell(self, tgt, armies):
-            calls.append(("occupy", tgt))
-
-    rule.act(Acts())
-    assert calls == [("move", fwd, ["A"])]   # bridged (staged), did not attack yet
-
-
 def test_occupy_no_bridge_for_near_target():
     from types import SimpleNamespace
     city = 100 * W + 100
@@ -582,35 +557,6 @@ def test_occupy_no_bridge_for_near_target():
 
     rule.act(Acts())
     assert calls == [("occupy", target)]     # near -> direct attack, no bridge
-
-
-def test_occupy_bridge_failure_falls_back_to_direct_attack():
-    """If the relay cell can't take the armies (ecode.500037 — staging area full),
-    bridging must NOT get stuck: fall through to a direct occupy so expansion still
-    advances (bridging is only a speed optimization)."""
-    from types import SimpleNamespace
-    city = 100 * W + 100
-    target = 100 * W + 112          # far -> would bridge
-    fwd = 100 * W + 106             # owned, in-zone relay (but full)
-    rule = OccupyCell(radius=1)
-    rule._pending = ([{"uid": "A", "index": city}], target)
-    rule._state_ref = SimpleNamespace(main_city_index=city)
-    rule.territory_source = lambda: ({city + 1, city + 600, fwd, 100 * W + 103}, [city])
-    events = []
-    rule.on_event = lambda k, d: events.append((k, d))
-    calls = []
-
-    class Acts:
-        def get_player_armys(self):
-            return [{"uid": "A", "index": city, "state": 0, "pawns": [{"id": 3101}]}]
-        def move_cell_army(self, armies, tgt):
-            raise RuntimeError("game/HD_MoveCellArmy: ecode.500037")  # area full
-        def occupy_cell(self, tgt, armies):
-            calls.append(("occupy", tgt))
-
-    rule.act(Acts())
-    assert calls == [("occupy", target)]                 # fell back to a direct attack
-    assert any(k == "bridge_skip" for k, _ in events)     # surfaced the skipped relay
 
 
 def test_multi_army_same_cell_marches_at_the_same_speed():

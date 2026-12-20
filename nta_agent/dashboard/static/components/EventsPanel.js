@@ -19,6 +19,13 @@ function line(e){
  if(e.kind==="game_update" || e.kind==="game_updated") return gameUpdate(e);
  if(e.kind==="occupy_refused"){ const d=e.detail||{}, why={"500081":"quá số đội ô nhận được","500080":"có đội đang ở Thao Trường"}[d.ecode]||("mã "+d.ecode);
   return `máy chủ từ chối chiếm ô (${(d.target_xy||[]).join(",")}): ${why} — ${(d.armies||[]).length} đội`; }
+ if(e.kind==="route"){ const d=e.detail||{}, xy=(p)=>"("+(p||[]).join(",")+")";
+  return `${(d.armies||[]).join(", ")} ${d.attack?"đi đánh":"đi tới"} ${xy(d.dest_xy)} theo tuyến nhanh: dừng ở `
+   +(d.stops_xy||[]).map(xy).join(" → "); }
+ if(e.kind==="route_dropped"){ const d=e.detail||{}, why={army_gone:"đội không còn",too_old:"quá lâu",moved_elsewhere:"đội đã được điều đi nơi khác"}[d.why]||d.why;
+  return `bỏ tuyến tới (${(d.dest_xy||[]).join(",")}): ${why}`; }
+ if(e.kind==="route_leg_failed"){ const d=e.detail||{};
+  return `chặng tới (${(d.to_xy||[]).join(",")}) bị từ chối (mã ${d.ecode||"?"})`+(d.first?" — đi thẳng tới đích":" — bỏ tuyến, các luật sẽ tính lại"); }
  if(e.kind==="login_security_required") return "máy chủ từ chối đăng nhập: xác minh đăng nhập thất bại (500114)";
  return e.kind==="tick"
   ? ("tick "+e.i+" · "+((e.fired||[]).join(", ")||"—"))
