@@ -165,6 +165,11 @@ class Router:
     def busy_uids(self) -> set:
         return {u for r in self.routes for u in r.uids}
 
+    def claimed_dests(self) -> set:
+        """Cells an army is on its way to attack: no other army should be sent there
+        (live 2026-12-21: 29 second armies reached a cell the first had already taken)."""
+        return {int(r.dest) for r in self.routes if r.attack}
+
     def mark_busy(self, armies):
         """Copies of ``armies`` where a routed army reads as marching (state 1): it is
         between two legs, not free."""
@@ -288,6 +293,12 @@ class Router:
                 continue
             r.stops.pop(0)
             nxt = r.stops[0] if r.stops else r.dest
+            if not r.stops and r.attack:
+                terrain = self._terrain()
+                if terrain is not None and int(r.dest) in terrain.owned:
+                    self._emit("route_dropped", {"why": "already_ours",
+                                                 "dest_xy": list(_xy(r.dest))})
+                    continue
             try:
                 self._leg(actions, mine, nxt, final=not r.stops, attack=r.attack,
                           same_speed=r.same_speed)
