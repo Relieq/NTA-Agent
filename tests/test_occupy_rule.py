@@ -1,3 +1,5 @@
+import pytest
+
 """Occupy discovery + OccupyCell rule (fake get_area/actions; no network)."""
 
 from dataclasses import dataclass, field
@@ -589,3 +591,25 @@ def test_single_army_does_not_force_same_speed():
     assert rule.applies(st, act) is True
     rule.act(act)
     assert act.calls[0][2] == ["A"] and not act.kw.get("same_speed")
+
+
+@pytest.mark.parametrize("claimed", [False, True])
+def test_occupy_skips_a_cell_another_army_is_routed_to(claimed):
+    # live 2026-12-21: two armies were sent to one cell; the 2nd arrived after the 1st
+    # had taken it (ecode 500000). A cell already on a route is not a candidate.
+    center = 182 * W + 526
+    st = GameState(source="api"); st.user.uid = "me"; st.main_city_index = center
+    st.resources.stamina = 10
+    areas = {center: _cell(owner="me", city=1001), center - 1: _cell(owner="", pawns=[50])}
+    act = FakeActions(areas=areas, armies=[
+        {"index": center, "uid": "A", "pawns": [{"hp": 500}, {"hp": 500}], "state": None}])
+
+    class R:
+        def claimed_dests(self):
+            return {center - 1} if claimed else set()
+    act.router = R()
+    rule = OccupyCell(radius=1, predictor=BattlePredictor())
+    if rule.applies(st, act):
+        rule.act(act)
+    sent = [c for c in act.calls if c[1] == center - 1]
+    assert (not sent) if claimed else sent

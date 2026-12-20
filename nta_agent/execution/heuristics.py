@@ -926,6 +926,14 @@ class OccupyCell:
             except Exception:
                 pass
             cands = discover_around(get_area, centers, self.radius, state.user.uid)
+        # a cell an army is already routed to attack is not a candidate for another one
+        router = getattr(actions, "router", None)
+        if router is not None:
+            try:
+                claimed = router.claimed_dests()
+            except Exception:
+                claimed = set()
+            cands = [c for c in cands if int(c.index) not in claimed]
         self._cooldown = self.discover_every  # throttle regardless of outcome
         self._stamina = int(getattr(state.resources, "stamina", 0) or 0)
         self._main = int(state.main_city_index or 0)

@@ -211,3 +211,28 @@ def test_router_logs_the_servers_march_time_next_to_the_prediction():
     leg = next(d for k, d in events if k == "route_leg")
     assert leg["dist"] == 6 and leg["mul"] == 0 and leg["game_s"] == 348.0
     assert leg["predicted_s"] == pytest.approx(6 * 3600 / 62, abs=0.1)
+
+
+def test_router_claims_the_cell_it_is_on_the_way_to_attack():
+    a, b = i(93, 100), i(109, 101)
+    r = Router(lambda: T)
+    r.send(Acts([_army("A", a)]), [{"uid": "A", "index": a}], b, attack=True)
+    r.send(Acts([_army("B", a)]), [{"uid": "B", "index": a}], MAIN, attack=False)
+    assert r.claimed_dests() == {b}
+
+
+def test_router_does_not_attack_a_cell_that_became_ours_on_the_way():
+    # live 2026-12-21: a 2nd army reached a cell the 1st had taken -> ecode 500000
+    a, b = i(93, 100), i(109, 101)
+    terrain = {"t": T}
+    events = []
+    r = Router(lambda: terrain["t"], on_event=lambda k, d: events.append((k, d)))
+    acts = Acts([_army("A", a)])
+    r.send(acts, [{"uid": "A", "index": a}], b, attack=True)
+    stops = list(r.routes[0].stops)
+    terrain["t"] = Terrain(main=MAIN, forts=T.forts, owned=T.owned | {b})
+    for stop in stops:
+        acts.armies = [_army("A", stop)]
+        r.tick(acts)
+    assert all(c[0] == "move" for c in acts.calls) and r.routes == []
+    assert ("route_dropped", {"why": "already_ours", "dest_xy": [109, 101]}) in events
