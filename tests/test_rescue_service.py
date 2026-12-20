@@ -114,3 +114,33 @@ def test_the_job_is_queued_even_while_the_home_army_is_fighting(tmp_path):
     s.actions.armies = _rescued([home])
     s.tick(_state())
     assert len(q.pending()) == 1
+
+
+def test_the_slot_stays_reserved_while_the_pawn_is_being_revived_in_the_rescue_army(tmp_path):
+    # live 2026-12-21: a pawn curing into "Cứu Hộ" sits in its curingPawns — neither dead nor
+    # in an army's pawns — and its home army's slot was refilled by recruit meanwhile
+    home = A("H", "Đội 2", index=FIELD, n=8)
+    s, _q, _ = _svc(tmp_path, [home])
+    s.tick(_state())
+    home["pawns"].pop(0)
+    r = A("R", NEW_ARMY_NAME, n=0)
+    r["curingPawns"] = [{"uid": "H-0", "id": 3305, "lv": 2}]
+    s.actions.armies = [home, r]
+    s.tick(_state())
+    assert "H" in s.vacancy_uids()
+
+
+def test_a_pawn_whose_home_is_full_keeps_a_slot_in_a_group_army_of_its_type(tmp_path):
+    # its home army was refilled: the group army missing that troop type must not be topped up
+    # by recruit — the rescued pawn goes there instead
+    home = A("H", "Đội 2", index=FIELD, n=9)
+    other = A("O", "Đội 3", index=FIELD, n=8)
+    s, _q, _ = _svc(tmp_path, [home, other])
+    s.profile.army["group"] = ["H", "O"]
+    s.tick(_state())
+    s.book.set("X-1", "H")
+    r = A("R", NEW_ARMY_NAME, n=0)
+    r["pawns"] = [{"uid": "X-1", "id": 3305, "lv": 2}]
+    s.actions.armies = [home, other, r]
+    s.tick(_state())
+    assert "O" in s.vacancy_uids()
