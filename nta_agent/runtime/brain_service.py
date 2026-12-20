@@ -9,6 +9,27 @@ from nta_agent.brain.llm import BrainUnavailable
 from nta_agent.brain.policies import BrainPolicy
 from nta_agent.execution.profile import apply_edits, save_profile
 
+_EXPANSION_LABEL = {"none": "không theo kiểu nào (ưu tiên rương)", "spiral": "xoắn ốc",
+                    "octopus": "bạch tuộc", "hybrid": "kết hợp"}
+_BRAIN_FIELDS = ("occupy", "revive", "logistics", "leveling", "notes")
+
+
+def _brain_fields(profile) -> dict:
+    import copy
+    return {f: copy.deepcopy(getattr(profile, f, None)) for f in _BRAIN_FIELDS}
+
+
+def _diff(before, after, prefix="") -> list[str]:
+    """Flat 'path: old → new' lines for every leaf that changed."""
+    if isinstance(before, dict) and isinstance(after, dict):
+        out: list[str] = []
+        for k in sorted(set(before) | set(after), key=str):
+            out += _diff(before.get(k), after.get(k), f"{prefix}{k}.")
+        return out
+    if before == after:
+        return []
+    return [f"{prefix.rstrip('.')}: {before} → {after}"]
+
 
 class BrainService:
     def __init__(self, profile, cfg, on_event=None, actions=None,
@@ -150,6 +171,15 @@ class BrainService:
         return [{"text": "Không tạo được nhóm quân theo yêu cầu: " + "; ".join(issues),
                  "why": "army composition blocked — cần bạn xử lý (mở binh chủng / tăng slot đội)"}]
 
+    def _expansion_advice(self, want, rationale) -> list:
+        """The pattern the brain would pick, relayed to the player (who owns it)."""
+        cur = (self.profile.occupy or {}).get("expansion") or "none"
+        if not isinstance(want, str) or want not in _EXPANSION_LABEL or want == cur:
+            return []
+        return [{"text": f"Cân nhắc đổi lối mở rộng sang {_EXPANSION_LABEL[want]} "
+                         f"(đang dùng: {_EXPANSION_LABEL.get(cur, cur)})",
+                 "why": rationale or "brain đề xuất theo tình hình biên giới"}]
+
     def _write_advice(self, advice) -> None:
         try:  # best-effort: never let advice I/O break the brain tick
             import json
@@ -181,6 +211,10 @@ class BrainService:
                         self.profile.army["strike_target"] = brain_strike
                 else:
                     setattr(self.profile, f, getattr(disk, f))
+            # the player's occupy levers (the brain never edits them)
+            for k in ("expansion", "max_loss"):
+                if k in (disk.occupy or {}):
+                    self.profile.occupy[k] = disk.occupy[k]
         except Exception:
             pass
 
@@ -231,11 +265,19 @@ class BrainService:
                 # rallies/recruits/dismisses troops, so it only comes from the PLAYER's
                 # chat request, confirmed on the dashboard (2026-09-25).
                 edits.pop("army", None)
+                # occupy.expansion is the player's too (user 2026-12-20: the brain kept
+                # flipping octopus <-> spiral on its own and the player never knew): a
+                # different pattern the brain wants becomes ADVICE, not an edit.
+                want_expansion = None
                 if isinstance(edits.get("occupy"), dict):
                     edits["occupy"].pop("max_loss", None)
+                    want_expansion = edits["occupy"].pop("expansion", None)
+            else:
+                want_expansion = None
             valid = {str(a.get("uid")) for a in armies}
             clean = sanitize_edits(edits, self.profile, valid,
                                    valid_build_ids=self._valid_build_ids())
+            before = _brain_fields(self.profile)
             changed = apply_edits(self.profile, clean)
             # Lessons: distill grounded lessons, auto-apply their SAFE lever fixes
             # (hỗn hợp autonomy — guard already downgraded human-owned fixes to advice),
@@ -264,13 +306,17 @@ class BrainService:
                 # sections from disk right before saving so the latest dashboard wins.
                 self._refresh_human_fields()
                 save_profile(self.profile, self.cfg.profile_path)
+            rationale = (edits or {}).get("rationale", "") if isinstance(edits, dict) else ""
             advice = list(clean.get("advice") or []) + lesson_advice
+            advice = self._expansion_advice(want_expansion, rationale) + advice
             advice = self._composition_advice() + advice  # relay an infeasible comp goal
             self._write_advice(advice)  # B2: human-facing recommendations
             self._calls += 1
             self._last_call = self._tick
+            # say WHAT changed: 'changed: true' alone hid 2774 profile edits from the player
             self._on_event("brain_plan", {"changed": changed, "advice": len(advice),
-                                          "rationale": (edits or {}).get("rationale", "")})
+                                          "rationale": rationale,
+                                          "edits": _diff(before, _brain_fields(self.profile))})
         except BrainUnavailable as e:
             self._off = True  # stop retrying this run
             sys.stderr.write(f"[brain] disabled: {e}\n")

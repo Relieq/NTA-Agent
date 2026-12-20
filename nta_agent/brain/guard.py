@@ -233,6 +233,7 @@ def _safe_lever_edits(lever, valid_army_uids, valid_build_ids) -> dict:
     clean.pop("army", None)  # strike_target needs the player's confirmation, never a lesson
     if isinstance(clean.get("occupy"), dict):
         clean["occupy"].pop("max_loss", None)   # the user's hard risk cap — never a lesson
+        clean["occupy"].pop("expansion", None)  # the player's pattern — never a lesson
         if not clean["occupy"]:
             clean.pop("occupy")
     return clean

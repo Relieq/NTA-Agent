@@ -186,6 +186,10 @@ def apply_edits(profile: Profile, clean: dict) -> bool:
     changed = False
     if isinstance(clean.get("occupy"), dict):
         for k, v in clean["occupy"].items():
+            # a nested lever (loot/policy) is MERGED: an edit of loot.enabled alone
+            # used to drop loot.min_reward_per_chest
+            if isinstance(v, dict) and isinstance(profile.occupy.get(k), dict):
+                v = {**profile.occupy[k], **v}
             if profile.occupy.get(k) != v:
                 profile.occupy[k] = v
                 changed = True
