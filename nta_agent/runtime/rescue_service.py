@@ -60,7 +60,10 @@ class RescueService:
         self.book.update(armies, injured)
         by_uid = {str(a.get("uid")): a for a in armies}
         self._rescue = {str(a.get("uid")) for a in armies if is_rescue(a)}
-        holding = {str(p.get("uid")) for a in armies if is_rescue(a) for p in a.get("pawns") or []}
+        # pawns held by a rescue army, and those still being revived into one (curingPawns):
+        # their home slot stays free all the way (live 2026-12-21: refilled mid-revive)
+        holding = {str(p.get("uid")) for a in armies if is_rescue(a)
+                   for p in (a.get("pawns") or []) + (a.get("curingPawns") or [])}
         self._vacancy = {u for u in self.book.origins_of({str(p.get("uid")) for p in injured} | holding)
                          if u in by_uid}
         if not self._rescue:

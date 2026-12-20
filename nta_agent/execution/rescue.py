@@ -55,7 +55,7 @@ class OriginBook:
         before = json.dumps(self._d, sort_keys=True)
         alive: set[str] = set()
         for a in armies or []:
-            for p in a.get("pawns") or []:
+            for p in (a.get("pawns") or []) + (a.get("curingPawns") or []):
                 uid = str(p.get("uid"))
                 alive.add(uid)
                 if not is_rescue(a):
