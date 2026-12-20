@@ -157,6 +157,7 @@ class Router:
         self.terrain_source = terrain_source      # () -> Terrain | None
         self.on_event = on_event
         self.max_age_s = max_age_s
+        self.measure = True       # log predicted vs the server's march time per leg
         self._clock = clock or _time.time
         self.routes: list[Route] = []
 
@@ -225,12 +226,38 @@ class Router:
                                      "armies": [str(a.get("name") or a["uid"]) for a in grp]})
         return reply
 
-    @staticmethod
-    def _leg(actions, grp, cell, *, final, attack, same_speed):
+    def _leg(self, actions, grp, cell, *, final, attack, same_speed):
         moves = [{"uid": str(a["uid"]), "index": int(a.get("index", 0) or 0)} for a in grp]
         if final and attack:
-            return actions.occupy_cell(cell, moves, same_speed=same_speed, direct=True)
-        return actions.move_cell_army(moves, cell, same_speed=same_speed, direct=True)
+            reply = actions.occupy_cell(cell, moves, same_speed=same_speed, direct=True)
+        else:
+            reply = actions.move_cell_army(moves, cell, same_speed=same_speed, direct=True)
+        self._measure(actions, grp, moves[0]["index"], int(cell), move=not (final and attack))
+        return reply
+
+    def _measure(self, actions, grp, start, cell, *, move):
+        """Ground truth for the formula: the server's own march time for the leg just
+        sent (``HD_GetMarchs`` surplusTime, ms) next to what we predicted."""
+        if not self.measure or self.on_event is None:
+            return
+        terrain = self._terrain()
+        if terrain is None or not terrain.main:
+            return
+        try:
+            marches = (actions.get_marches() or {}).get("list") or []
+        except Exception:
+            return
+        got = [m for m in marches if int(m.get("startIndex", -1)) == start
+               and int(m.get("targetIndex", -1)) == cell]
+        if not got:
+            return
+        speed = min(int(a.get("march_speed", 0) or a.get("marchSpeed", 0) or 0)
+                    or DEFAULT_SPEED for a in grp)
+        self._emit("route_leg", {
+            "from_xy": list(_xy(start)), "to_xy": list(_xy(cell)), "move": move,
+            "dist": terrain.dist(start, cell), "mul": terrain.multiplier(start, cell, move=move),
+            "speed": speed, "predicted_s": round(terrain.leg_s(start, cell, move=move, speed=speed), 1),
+            "game_s": round(max(int(m.get("surplusTime", 0) or 0) for m in got) / 1000.0, 1)})
 
     # ---- continuing --------------------------------------------------------- #
     def tick(self, actions, armies=None) -> None:

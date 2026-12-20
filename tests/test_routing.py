@@ -198,3 +198,16 @@ def test_actions_route_moves_through_the_router():
     s.sent.clear()
     act.occupy_cell(i(140, 100), [{"uid": "A", "index": i(150, 100)}])
     assert s.sent == [("game/HD_OccupyCell", i(140, 100))]  # far from the zone: straight
+
+
+def test_router_logs_the_servers_march_time_next_to_the_prediction():
+    a = i(100, 88)
+    events = []
+    r = Router(lambda: T, on_event=lambda k, d: events.append((k, d)))
+    acts = Acts([_army("A", a)])
+    acts.get_marches = lambda: {"list": [{"startIndex": a, "targetIndex": FORT,
+                                          "surplusTime": 348000}]}
+    r.send(acts, [{"uid": "A", "index": a, "march_speed": 62}], MAIN, attack=False)
+    leg = next(d for k, d in events if k == "route_leg")
+    assert leg["dist"] == 6 and leg["mul"] == 0 and leg["game_s"] == 348.0
+    assert leg["predicted_s"] == pytest.approx(6 * 3600 / 62, abs=0.1)
