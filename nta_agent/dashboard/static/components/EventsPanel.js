@@ -26,6 +26,13 @@ function line(e){
   return `bỏ tuyến tới (${(d.dest_xy||[]).join(",")}): ${why}`; }
  if(e.kind==="route_leg_failed"){ const d=e.detail||{};
   return `chặng tới (${(d.to_xy||[]).join(",")}) bị từ chối (mã ${d.ecode||"?"})`+(d.first?" — đi thẳng tới đích":" — bỏ tuyến, các luật sẽ tính lại"); }
+ if(e.kind==="route_dropped" && (e.detail||{}).why==="already_ours") return `bỏ tuyến tới (${(e.detail.dest_xy||[]).join(",")}): ô đã thành của ta`;
+ if(e.kind==="group_strike"){ const d=e.detail||{};
+  return `hội quân: ô (${(d.xy||[]).join(",")}) cấp ${d.lv} chỉ cả nhóm mới đánh sạch — gom ${(d.armies||[]).join(", ")} lại đánh chung`; }
+ if(e.kind==="group_strike_done") return `hội quân: ô (${((e.detail||{}).xy||[]).join(",")}) xong`;
+ if(e.kind==="group_strike_drop") return `hội quân: thôi ô (${((e.detail||{}).xy||[]).join(",")}) — ${(e.detail||{}).why||""}`;
+ if(e.kind==="group_strike_attack"){ const d=e.detail||{};
+  return `hội quân: cả nhóm đánh ô (${(d.target%600)},${Math.floor(d.target/600)}) — ${(d.order||[]).join(" → ")}, tổn thất dự tính ${d.loss_percent}%`; }
  if(e.kind==="login_security_required") return "máy chủ từ chối đăng nhập: xác minh đăng nhập thất bại (500114)";
  return e.kind==="tick"
   ? ("tick "+e.i+" · "+((e.fired||[]).join(", ")||"—"))
