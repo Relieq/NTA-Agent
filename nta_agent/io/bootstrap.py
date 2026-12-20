@@ -118,6 +118,11 @@ def refresh_token_via_app(
     return token
 
 
+def _say(msg: str) -> None:
+    import sys
+    print(f"[token] {msg}", file=sys.stderr, flush=True)
+
+
 def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before_oauth=None, **kwargs):
     """Return a zero-arg callable for GameSession.token_refresher.
 
@@ -135,7 +140,8 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
         if power is not None:
             try:
                 launched = bool(power.ensure_up(dm))
-            except Exception:
+            except Exception as e:
+                _say(f"emulator start failed: {e}")
                 return False
         try:
             try:
@@ -152,17 +158,21 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
                 token_path.parent.mkdir(parents=True, exist_ok=True)
                 token_path.write_text(game)
                 return True
-            try:
-                if before_oauth is not None:
-                    try:
-                        before_oauth(dm)
-                    except Exception:
-                        pass  # an app update that fails must not stop the login
-                refresh_token_via_app(dm, token_path, **kwargs)
-                tried.clear()
-                return True
-            except Exception:
-                return False
+            if before_oauth is not None:
+                try:
+                    before_oauth(dm)
+                except Exception as e:
+                    _say(f"app update before login failed (going on): {e}")
+            # a freshly booted emulator can open the game slower than the waits allow:
+            # one more try (2026-12-20)
+            for attempt in (1, 2):
+                try:
+                    refresh_token_via_app(dm, token_path, **kwargs)
+                    tried.clear()
+                    return True
+                except Exception as e:
+                    _say(f"OAuth token refresh, try {attempt}/2: {e}")
+            return False
         finally:
             if launched and power is not None:
                 power.shutdown()

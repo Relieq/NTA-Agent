@@ -157,3 +157,31 @@ def test_still_taps_when_the_screen_never_matches(tmp_path, monkeypatch):
     dm = OAuthDM(loading=10 ** 6)
     bootstrap.refresh_token_via_app(dm, tmp_path / "t.txt")
     assert any(e[0] == "tap" for e in dm.events)          # fallback: the old blind tap
+
+
+def test_refresher_retries_oauth_once_and_says_why(tmp_path, monkeypatch, capsys):
+    # 2026-12-20: a cold emulator start opened the game too slowly, the one OAuth try found
+    # no token and the agent died with no reason in its log. Try once more, and log why.
+    tok = tmp_path / "t.txt"
+    tok.write_text("SAME" + "z" * 40)
+    calls = []
+
+    def oauth(dm, p, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("token refresh failed: no fresh token after OAuth")
+    monkeypatch.setattr(bootstrap, "read_account_token", lambda dm, *a, **k: "SAME" + "z" * 40)
+    monkeypatch.setattr(bootstrap, "refresh_token_via_app", oauth)
+    assert bootstrap.make_token_refresher(object(), tok)() is True and len(calls) == 2
+    assert "no fresh token" in capsys.readouterr().err
+
+
+def test_refresher_logs_when_the_emulator_does_not_come_up(tmp_path, capsys):
+    class Power:
+        def ensure_up(self, dm):
+            raise RuntimeError("giả lập không sẵn sàng")
+
+        def shutdown(self):
+            pass
+    assert bootstrap.make_token_refresher(object(), tmp_path / "t.txt", power=Power())() is False
+    assert "giả lập không sẵn sàng" in capsys.readouterr().err
