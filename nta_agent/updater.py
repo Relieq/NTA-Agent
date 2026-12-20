@@ -398,11 +398,13 @@ def run_rollback(root: Path, data: Path) -> int:
 
 
 def _kill_dashboard(data: Path) -> None:
-    try:
-        pid = int((data / "run" / "dashboard.pid").read_text(encoding="utf-8").split()[0])
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
-    except (OSError, ValueError, IndexError):
-        pass
+    from nta_agent.runtime.proc import read_pid
+    pid = read_pid(data / "run" / "dashboard.pid")
+    if pid:
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+        except OSError:
+            pass
 
 
 def main(argv=None) -> int:

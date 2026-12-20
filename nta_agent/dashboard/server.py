@@ -1297,6 +1297,17 @@ def handle_profile_edit(cfg, edits: dict) -> dict:
 
 
 class DashboardServer(ThreadingHTTPServer):
+    # Windows SO_REUSEADDR lets a SECOND server bind a port already in use; both then
+    # answer at random (2026-12-20: an old dashboard kept running the agent on stale
+    # code). Bind exclusively so a second start fails instead.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        import socket
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
     def __init__(self, addr, handler, cfg: RuntimeConfig):
         super().__init__(addr, handler)
         self.cfg = cfg

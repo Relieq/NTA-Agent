@@ -20,7 +20,11 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as e:
         sys.stderr.write(f"config error: {e}\n")
         return 2
-    srv = serve(cfg, args.port)
+    try:
+        srv = serve(cfg, args.port)
+    except OSError as e:  # the port is taken (another dashboard?) — never share it
+        sys.stderr.write(f"port {args.port} unavailable ({e}); is a dashboard already running?\n")
+        return 3
     port = srv.server_address[1]
     srv.game_update.start_periodic()   # keeps "is there a newer game build?" fresh (no emulator)
     sys.stdout.write(f"dashboard on http://127.0.0.1:{port}\n")
