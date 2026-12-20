@@ -25,10 +25,10 @@ def test_applies_sanitized_edits_in_place_and_emits(tmp_path):
     before_group = list(prof.army.get("group") or [])
     svc = BrainService(prof, _cfg(tmp_path), on_event=lambda k, d: events.append((k, d)),
                        actions=actions, policy=BrainPolicy(every_ticks=1, max_calls=5),
-                       llm_propose=lambda dg, p: {"occupy": {"expansion": "octopus"},
+                       llm_propose=lambda dg, p: {"occupy": {"loot": {"enabled": False}},
                                                   "army": {"group": ["A"]}, "rationale": "tune"})
     svc.tick(_state())
-    assert prof.occupy["expansion"] == "octopus"   # mutated in place
+    assert prof.occupy["loot"]["enabled"] is False   # mutated in place
     assert prof.army.get("group") == before_group  # army is human-owned; brain ignores it
     assert any(k == "brain_plan" for k, d in events)
     assert (tmp_path / "profile.json").exists()  # persisted
@@ -147,11 +147,11 @@ def test_brain_never_edits_build_order(tmp_path):
     svc = BrainService(prof, cfg,
                        actions=actions, policy=BrainPolicy(every_ticks=1, max_calls=5),
                        llm_propose=lambda dg, p: {"build": {"order": [], "skip": []},
-                                                  "occupy": {"expansion": "octopus"}})
+                                                  "occupy": {"loot": {"enabled": False}}})
     svc.tick(_state())
     saved = json.loads(Path(cfg.profile_path).read_text(encoding="utf-8"))
     assert saved["build"] == {"order": [2001, 2008], "skip": [2000]}  # untouched
-    assert prof.occupy["expansion"] == "octopus"                     # other edits still apply
+    assert prof.occupy["loot"]["enabled"] is False                   # other edits still apply
 
 
 def test_brain_save_does_not_clobber_dashboard_build_edit(tmp_path):
@@ -171,11 +171,11 @@ def test_brain_save_does_not_clobber_dashboard_build_edit(tmp_path):
     actions = SimpleNamespace(get_player_armys=lambda: [{"uid": "A", "name": "D1", "pawns": []}])
     svc = BrainService(prof, cfg, actions=actions,
                        policy=BrainPolicy(every_ticks=1, max_calls=5),
-                       llm_propose=lambda dg, p: {"occupy": {"expansion": "octopus"}})  # brain edit -> save
+                       llm_propose=lambda dg, p: {"occupy": {"loot": {"enabled": False}}})  # brain edit -> save
     svc.tick(_state())
     saved = _json.loads(Path(cfg.profile_path).read_text(encoding="utf-8"))
     assert saved["build"] == {"order": [2001, 2004], "skip": [2000]}  # dashboard's, not [1]
-    assert saved["occupy"]["expansion"] == "octopus"                   # brain edit persisted
+    assert saved["occupy"]["loot"]["enabled"] is False                 # brain edit persisted
 
 
 def test_brain_save_does_not_clobber_dashboard_farm_group(tmp_path):
@@ -198,26 +198,82 @@ def test_brain_save_does_not_clobber_dashboard_farm_group(tmp_path):
     actions = SimpleNamespace(get_player_armys=lambda: [{"uid": "A", "name": "D1", "pawns": []}])
     svc = BrainService(prof, cfg, actions=actions,
                        policy=BrainPolicy(every_ticks=1, max_calls=5),
-                       llm_propose=lambda dg, p: {"occupy": {"expansion": "octopus"}})  # brain edit -> save
+                       llm_propose=lambda dg, p: {"occupy": {"loot": {"enabled": False}}})  # brain edit -> save
     svc.tick(_state())
     saved = _json.loads(Path(cfg.profile_path).read_text(encoding="utf-8"))
     assert saved["army"]["group"] == ["1789811706664002", "1789755140946001"]  # user's, not []
-    assert saved["occupy"]["expansion"] == "octopus"                              # brain edit persisted
+    assert saved["occupy"]["loot"]["enabled"] is False                            # brain edit persisted
 
 
-def test_brain_cannot_raise_max_loss_but_can_set_expansion(tmp_path):
-    """max_loss is the user's hard risk cap; the brain must not raise it (would
-    undo the no-loss policy). It may still pick the expansion pattern."""
+def test_brain_cannot_raise_max_loss_nor_change_expansion(tmp_path):
+    """max_loss and the expansion pattern are the player's (user 2026-12-20: the brain
+    flipped octopus <-> spiral on its own and the player never knew). A different
+    pattern the brain wants becomes advice instead."""
     prof = load_profile("none")
     prof.occupy["max_loss"] = 0.0
+    prof.occupy["expansion"] = "octopus"
     actions = SimpleNamespace(get_player_armys=lambda: [{"uid": "A", "name": "D1", "pawns": []}])
-    svc = BrainService(prof, _cfg(tmp_path), actions=actions,
+    cfg = SimpleNamespace(profile_path=tmp_path / "profile.json",
+                          brain_advice_path=tmp_path / "brain_advice.json")
+    svc = BrainService(prof, cfg, actions=actions,
                        policy=BrainPolicy(every_ticks=1, max_calls=5),
-                       llm_propose=lambda dg, p: {"occupy": {"max_loss": 7.4,
-                                                             "expansion": "octopus"}})
+                       llm_propose=lambda dg, p: {"occupy": {"max_loss": 7.4, "expansion": "spiral"},
+                                                  "rationale": "địch áp sát biên Bắc"})
     svc.tick(_state())
-    assert prof.occupy["max_loss"] == 0.0        # user's cap kept
-    assert prof.occupy["expansion"] == "octopus"  # pattern still brain-editable
+    assert prof.occupy["max_loss"] == 0.0           # user's cap kept
+    assert prof.occupy["expansion"] == "octopus"    # user's pattern kept
+    advice = json.loads((tmp_path / "brain_advice.json").read_text(encoding="utf-8"))
+    tip = [a for a in advice if "xoắn ốc" in a["text"]]
+    assert tip and "địch áp sát biên Bắc" in tip[0]["why"]
+
+
+def test_same_expansion_gives_no_advice(tmp_path):
+    prof = load_profile("none")
+    prof.occupy["expansion"] = "octopus"
+    cfg = SimpleNamespace(profile_path=tmp_path / "profile.json",
+                          brain_advice_path=tmp_path / "brain_advice.json")
+    svc = BrainService(prof, cfg, actions=SimpleNamespace(get_player_armys=list),
+                       policy=BrainPolicy(every_ticks=1, max_calls=5),
+                       llm_propose=lambda dg, p: {"occupy": {"expansion": "octopus"}})
+    svc.tick(_state())
+    advice = json.loads((tmp_path / "brain_advice.json").read_text(encoding="utf-8"))
+    assert not [a for a in advice if "mở rộng" in a["text"]]
+
+
+def test_brain_plan_event_lists_what_changed(tmp_path):
+    prof = load_profile("none")
+    events = []
+    svc = BrainService(prof, _cfg(tmp_path), on_event=lambda k, d: events.append((k, d)),
+                       actions=SimpleNamespace(get_player_armys=list),
+                       policy=BrainPolicy(every_ticks=1, max_calls=5),
+                       llm_propose=lambda dg, p: {"occupy": {"loot": {"enabled": False}}})
+    svc.tick(_state())
+    plan = next(d for k, d in events if k == "brain_plan")
+    assert plan["changed"] is True
+    assert plan["edits"] == ["occupy.loot.enabled: True → False"]
+    assert prof.occupy["loot"]["min_reward_per_chest"] == 0.0   # sibling lever kept
+
+
+def test_brain_save_keeps_dashboard_expansion(tmp_path):
+    """The player sets the pattern on the dashboard mid-tick; the brain's save must not
+    write back its stale copy."""
+    from pathlib import Path
+
+    from nta_agent.execution.profile import load_profile as _load
+    from nta_agent.execution.profile import save_profile as _save
+    prof = load_profile("none")
+    prof.occupy["expansion"] = "spiral"               # brain's stale copy
+    cfg = _cfg(tmp_path)
+    disk = _load(str(cfg.profile_path))
+    disk.occupy["expansion"] = "octopus"              # the player's newer choice
+    _save(disk, str(cfg.profile_path))
+    svc = BrainService(prof, cfg, actions=SimpleNamespace(get_player_armys=list),
+                       policy=BrainPolicy(every_ticks=1, max_calls=5),
+                       llm_propose=lambda dg, p: {"occupy": {"loot": {"enabled": False}}})
+    svc.tick(_state())
+    saved = json.loads(Path(cfg.profile_path).read_text(encoding="utf-8"))
+    assert saved["occupy"]["expansion"] == "octopus"
+    assert saved["occupy"]["loot"]["enabled"] is False
 
 def test_urgent_fires_on_new_battle_loss(tmp_path):
     from nta_agent.execution.ledger import FailureLedger
@@ -292,10 +348,12 @@ def test_broad_lesson_is_applied_globally(tmp_path):
                            "trigger": {"kind": "battle_loss"},   # no match -> broad
                            "diagnosis": "we out-level rarely; lead tanks",
                            "resolution": {"lever_edits": {"occupy": {
-                               "expansion": "spiral", "policy": {"order": "tank_first"}}}},
+                               "loot": {"enabled": False}, "expansion": "spiral",
+                               "policy": {"order": "tank_first"}}}},
                            "evidence": [eid]}], "rationale": "learn"})
     svc.tick(_state())
-    assert prof.occupy["expansion"] == "spiral"                   # broad -> global
+    assert prof.occupy["loot"]["enabled"] is False                # broad -> global
+    assert prof.occupy["expansion"] == "none"     # the pattern is the player's, never a lesson
     assert prof.occupy["policy"]["order"] == "auto"   # but never the global lead order
 
 
@@ -351,4 +409,4 @@ def test_lesson_levers_drop_strike_target():
     from nta_agent.brain.guard import _safe_lever_edits
     out = _safe_lever_edits({"army": {"strike_target": [{"pawn_id": 3305, "armies": 1}]},
                              "occupy": {"expansion": "spiral"}}, set(), None)
-    assert "army" not in out and out["occupy"]["expansion"] == "spiral"
+    assert "army" not in out and "occupy" not in out   # the pattern is the player's
