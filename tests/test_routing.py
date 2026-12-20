@@ -1,0 +1,213 @@
+"""Engine march formula + route choice. speed=360 -> 1 cell = 10 s (C), so the numbers are
+the hand-computed cell counts x C divided by the engine's multiplier (the engine floors a
+boosted leg at 1 s, so 1 cell must be well above that)."""
+import pytest
+
+from nta_agent.execution.routing import Terrain, plan
+
+W = 600
+S = 360
+C = 10
+
+
+def i(x, y):
+    return y * W + x
+
+
+MAIN = i(100, 100)                      # block (100..101, 100..101)
+FORT = i(100, 94)                       # 6 cells north of the block
+
+
+def ring_cells(r=6):
+    out = set()
+    for x in range(100 - r, 102 + r):
+        for y in range(100 - r, 102 + r):
+            dx = max(100 - x, 0, x - 101)
+            dy = max(100 - y, 0, y - 101)
+            if 0 < dx + dy <= r:
+                out.add(i(x, y))
+    return out
+
+
+T = Terrain(main=MAIN, forts=frozenset({FORT}), owned=frozenset(ring_cells() | {FORT}))
+
+
+def test_ring_multiplier_uses_the_farther_end():
+    assert T.leg_s(MAIN, i(104, 100), move=True, speed=S) == pytest.approx(C * (3 / 3.0))   # ring 3: x3
+    assert T.leg_s(i(102, 100), i(104, 100), move=True, speed=S) == pytest.approx(C * (2 / 3.0))
+    assert T.leg_s(i(106, 100), i(107, 100), move=True, speed=S) == pytest.approx(C * (1 / 1.5))  # ring 5->6
+
+
+def test_city_to_fort_move_adds_x3_but_an_attack_does_not():
+    assert T.leg_s(MAIN, FORT, move=True, speed=S) == pytest.approx(C * (6 / 4.5))   # 3 + ring 6 (1.5)
+    assert T.leg_s(MAIN, FORT, move=False, speed=S) == pytest.approx(C * (6 / 1.5))
+
+
+def test_no_speed_zone_around_a_fort():
+    far_fort = Terrain(main=MAIN, forts=frozenset({i(200, 200)}))
+    assert far_fort.leg_s(i(203, 200), i(205, 200), move=True, speed=S) == pytest.approx(C * (2))
+
+
+def test_outside_the_ring_and_one_end_outside_is_plain_speed():
+    assert T.leg_s(i(120, 100), i(130, 100), move=True, speed=S) == pytest.approx(C * (10))
+    assert T.leg_s(MAIN, i(108, 100), move=True, speed=S) == pytest.approx(C * (7))  # ring 7: none
+
+
+def test_far_from_the_zone_goes_straight():
+    stops, secs = plan(i(140, 100), i(150, 100), T, attack=True, speed=S, stop_s=0)
+    assert stops == [] and secs == pytest.approx(C * (10))
+
+
+def test_crossing_the_zone_enters_near_the_start_and_leaves_near_the_target():
+    """The user's case: from a just-taken cell to another whose straight line crosses
+    the main city's zone -> one stop near each end (maybe the city between them)."""
+    a, b = i(93, 100), i(109, 101)
+    straight = T.leg_s(a, b, move=False, speed=S)
+    stops, secs = plan(a, b, T, attack=True, speed=S, stop_s=0)
+    assert 2 <= len(stops) <= 3
+    assert T.dist(a, stops[0]) <= 3 and T.dist(stops[-1], b) <= 3
+    assert secs < straight * 0.75
+    assert all(s in T.owned or T.is_hub(s) for s in stops)
+
+
+def test_return_home_through_the_fort():
+    a = i(100, 88)                       # 6 north of the fort, 12 from the city
+    stops, secs = plan(a, MAIN, T, attack=False, speed=S, stop_s=0)
+    assert stops == [FORT]
+    assert secs == pytest.approx(C * (6 + 6 / 4.5))
+
+
+def test_a_stop_costs_a_tick():
+    a, b = i(93, 100), i(109, 101)
+    free, _ = plan(a, b, T, attack=True, speed=S, stop_s=0)
+    pricey, secs = plan(a, b, T, attack=True, speed=S, stop_s=1000)
+    assert free and pricey == [] and secs == pytest.approx(T.leg_s(a, b, move=False, speed=S))
+
+
+def test_stops_are_never_unowned():
+    bare = Terrain(main=MAIN, forts=frozenset(), owned=frozenset())
+    stops, _ = plan(i(93, 100), i(109, 101), bare, attack=True, speed=S, stop_s=0)
+    assert all(bare.is_hub(s) for s in stops)
+
+
+# ---- Router: executing a route leg by leg ---------------------------------- #
+from nta_agent.execution.routing import Router
+
+
+class Acts:
+    """Records the legs actually sent to the game (direct=True)."""
+
+    def __init__(self, armies, fail=None):
+        self.armies = armies
+        self.calls = []
+        self.fail = fail or set()
+
+    def get_player_armys(self, raw=False):
+        return self.armies
+
+    def move_cell_army(self, armies, cell, same_speed=False, direct=False):
+        assert direct
+        if ("move", cell) in self.fail:
+            raise RuntimeError("game/HD_MoveCellArmy: ecode.500037")
+        self.calls.append(("move", cell, [a["uid"] for a in armies]))
+        return {}
+
+    def occupy_cell(self, cell, armies, same_speed=False, direct=False):
+        assert direct
+        self.calls.append(("occupy", cell, [a["uid"] for a in armies]))
+        return {}
+
+
+def _army(uid, at, state=0):
+    return {"uid": uid, "index": at, "state": state, "pawns": [{"uid": "p" + uid}]}
+
+
+def test_router_walks_the_route_then_attacks():
+    a, b = i(93, 100), i(109, 101)
+    stops, _ = plan(a, b, T, attack=True)
+    assert stops
+    events = []
+    r = Router(lambda: T, on_event=lambda k, d: events.append(k))
+    acts = Acts([_army("A", a)])
+    r.send(acts, [{"uid": "A", "index": a}], b, attack=True)
+    assert acts.calls == [("move", stops[0], ["A"])] and "route" in events
+    for k, stop in enumerate(stops):
+        acts.armies = [_army("A", stop, state=1)]   # marching: nothing happens
+        r.tick(acts)
+        assert len(acts.calls) == k + 1
+        acts.armies = [_army("A", stop)]            # arrived, idle -> next leg
+        r.tick(acts)
+    assert acts.calls[-1] == ("occupy", b, ["A"])
+    assert [c[1] for c in acts.calls[:-1]] == stops
+    assert r.routes == []
+
+
+def test_router_marks_routed_armies_busy_at_a_stop():
+    a, b = i(93, 100), i(109, 101)
+    r = Router(lambda: T)
+    r.send(Acts([_army("A", a)]), [{"uid": "A", "index": a}], b, attack=True)
+    out = r.mark_busy([_army("A", i(94, 100)), _army("B", i(94, 100))])
+    assert out[0]["state"] == 1 and out[1]["state"] == 0
+
+
+def test_router_drops_a_route_when_the_army_was_moved_elsewhere():
+    a, b = i(93, 100), i(109, 101)
+    r = Router(lambda: T)
+    acts = Acts([_army("A", a)])
+    r.send(acts, [{"uid": "A", "index": a}], b, attack=True)
+    acts.armies = [_army("A", i(50, 50))]
+    r.tick(acts)
+    assert r.routes == [] and len(acts.calls) == 1
+
+
+def test_router_refused_stop_goes_straight():
+    a, b = i(93, 100), i(109, 101)
+    stops, _ = plan(a, b, T, attack=True)
+    r = Router(lambda: T)
+    acts = Acts([_army("A", a)], fail={("move", stops[0])})
+    r.send(acts, [{"uid": "A", "index": a}], b, attack=True)
+    assert acts.calls == [("occupy", b, ["A"])] and r.routes == []
+
+
+def test_router_without_terrain_goes_straight():
+    r = Router(lambda: None)
+    acts = Acts([])
+    r.send(acts, [{"uid": "A", "index": i(93, 100)}], MAIN, attack=False)
+    assert acts.calls == [("move", MAIN, ["A"])]
+
+
+def test_actions_route_moves_through_the_router():
+    from nta_agent.execution.actions import Actions
+
+    class Sess:
+        def __init__(self):
+            self.sent = []
+            self.state = None
+
+        def request(self, route, body):
+            self.sent.append((route, body["target"]))
+            return {}
+
+    s = Sess()
+    act = Actions(s)
+    act.router = Router(lambda: T)
+    a = i(100, 88)
+    act.move_cell_army([{"uid": "A", "index": a}], MAIN)
+    assert s.sent == [("game/HD_MoveCellArmy", FORT)]      # first leg: to the fort
+    act.router.routes.clear()
+    s.sent.clear()
+    act.occupy_cell(i(140, 100), [{"uid": "A", "index": i(150, 100)}])
+    assert s.sent == [("game/HD_OccupyCell", i(140, 100))]  # far from the zone: straight
+
+
+def test_router_logs_the_servers_march_time_next_to_the_prediction():
+    a = i(100, 88)
+    events = []
+    r = Router(lambda: T, on_event=lambda k, d: events.append((k, d)))
+    acts = Acts([_army("A", a)])
+    acts.get_marches = lambda: {"list": [{"startIndex": a, "targetIndex": FORT,
+                                          "surplusTime": 348000}]}
+    r.send(acts, [{"uid": "A", "index": a, "march_speed": 62}], MAIN, attack=False)
+    leg = next(d for k, d in events if k == "route_leg")
+    assert leg["dist"] == 6 and leg["mul"] == 0 and leg["game_s"] == 348.0
+    assert leg["predicted_s"] == pytest.approx(6 * 3600 / 62, abs=0.1)

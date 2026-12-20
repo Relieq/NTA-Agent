@@ -407,6 +407,8 @@ class OccupyCell:
     _sim_off: bool = False     # sidecar checked and unavailable -> stop retrying
     threats_source: object = None  # callable -> enemy index set (P2 defense); wired in runner
     territory_source: object = None  # callable -> (owned_set, zone_centers) for bridging
+    route_terrain: object = None     # callable -> routing.Terrain (march-time ranking)
+    _route_cache: dict = field(default_factory=dict)
     locked_source: object = None   # callable -> army-uid set the ArmyComposer is arranging
     lessons_source: object = None  # callable -> active lessons (Inc 3 contextual recall)
     dig_source: object = None      # callable -> the dig's next cell or None (DigService)
@@ -457,13 +459,32 @@ class OccupyCell:
     def _dist(a: int, b: int, width: int = 600) -> int:
         return abs(a % width - b % width) + abs(a // width - b // width)
 
-    def _plan_dist(self, plan) -> int:
-        """March distance for a plan: from its (co-located) armies to the target.
-        Used to prefer a group already near the target over a far one that ties on
-        loss — the near group needs no long march or bridging."""
+    def _plan_dist(self, plan) -> float:
+        """March cost for a plan: from its (co-located) armies to the target — the routed
+        march time in cells (engine formula, execution/routing) when the terrain is known,
+        else the straight distance. Prefers a group already near the target over a far one
+        that ties on loss, and a cell that is near in TIME over one near as the crow flies."""
         if not plan.armies:
             return 0
-        return self._dist(int(plan.armies[0].get("index", 0) or 0), plan.target)
+        start = int(plan.armies[0].get("index", 0) or 0)
+        terrain = None
+        if self.route_terrain is not None:
+            try:
+                terrain = self.route_terrain()
+            except Exception:
+                terrain = None
+        if terrain is not None and terrain.main:
+            from nta_agent.execution.routing import DEFAULT_SPEED
+            from nta_agent.execution.routing import plan as route_plan
+            key = (start, plan.target, terrain)
+            hit = self._route_cache.get(key)
+            if hit is None:
+                _stops, secs = route_plan(start, plan.target, terrain, attack=True)
+                hit = self._route_cache[key] = secs * DEFAULT_SPEED / 3600.0
+                if len(self._route_cache) > 4096:
+                    self._route_cache.clear()
+            return hit
+        return self._dist(start, plan.target)
 
     def _config(self):
         if self.config is None:
@@ -1304,42 +1325,9 @@ class OccupyCell:
         if not armies:
             self._cooldown = self.fail_cooldown
             return
-        # BRIDGING: to reach a FAR target (outside the speed zone), relay through
-        # the in-zone owned cell nearest it — a fast in-zone march then a short
-        # hop beats a long un-boosted direct march (engine isCanUpSpeed needs both
-        # endpoints in-zone). Move there this tick and attack from it next tick.
-        # Only fires for far targets; near targets attack directly. Forts extend
-        # the zone, so late game this rarely triggers.
-        if self.territory_source is not None and armies:
-            try:
-                owned, centers = self.territory_source()
-            except Exception:
-                owned, centers = set(), []
-            launch = int(armies[0].get("index", 0) or 0)
-            from nta_agent.execution.occupy_planner import bridge_hop
-            hop = bridge_hop(launch, target, owned, centers) if centers else None
-            if hop is not None and hop != launch:
-                try:
-                    actions.move_cell_army(
-                        [{"uid": str(a["uid"]), "index": int(a.get("index", 0) or 0)}
-                         for a in armies], hop)
-                    if self.on_event:
-                        w = 600
-                        self.on_event("bridge", {
-                            "stage": hop, "stage_xy": [hop % w, hop // w],
-                            "target": target, "target_xy": [target % w, target // w]})
-                    return  # relay launched; attack next tick from the staging cell
-                except Exception as e:
-                    # The relay cell can't take the armies (e.g. ecode.500037 — the
-                    # staging area is already full of armies). Bridging is only a
-                    # SPEED optimization; don't get stuck retrying it forever. Fall
-                    # through to a direct (un-boosted) occupy so expansion advances.
-                    if self.on_event:
-                        ecode = str(e).split("ecode.")[-1][:6] if "ecode." in str(e) else ""
-                        w = 600
-                        self.on_event("bridge_skip", {
-                            "ecode": ecode, "stage": hop, "stage_xy": [hop % w, hop // w],
-                            "target": target, "target_xy": [target % w, target // w]})
+        # The route (entry into the main city's zone, city/fort hubs, exit near the
+        # target) is chosen by the march router inside occupy_cell (execution/routing);
+        # the old bridge here staged at cells "near a fort" that gain no speed.
         self._optimize_formations(actions, armies, target)
         try:
             if len(armies) > 1 and len({int(a.get("index", 0) or 0) for a in armies}) == 1:

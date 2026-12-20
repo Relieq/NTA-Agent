@@ -29,6 +29,9 @@ def _set_drill_queues(state, queues: dict) -> None:
 @dataclass
 class Actions:
     session: GameSession
+    # March router (execution/routing.Router): every move/occupy goes through it so armies
+    # take the fastest route (main-city zone, city<->fort x3), not a straight line.
+    router: Any = None
 
     @property
     def _state(self):
@@ -204,7 +207,8 @@ class Actions:
 
     def select_armies(self, cell_index: int, type_: int = 0) -> list[dict]:
         """The armies (AreaArmyInfo) available to send at ``cell_index``."""
-        return self.get_select_armys(cell_index, type_).get("list", []) or []
+        out = self.get_select_armys(cell_index, type_).get("list", []) or []
+        return self.router.mark_busy(out) if self.router is not None else out
 
     # ---- recruiting ------------------------------------------------------ #
     def drill_pawn(
@@ -425,10 +429,14 @@ class Actions:
         return reply
 
     # ---- army reads ----------------------------------------------------- #
-    def get_player_armys(self) -> list[dict]:
-        """All of the player's armies with their pawns (GAME_HD_GetPlayerArmys)."""
+    def get_player_armys(self, *, raw: bool = False) -> list[dict]:
+        """All of the player's armies with their pawns (GAME_HD_GetPlayerArmys). An army
+        between two legs of a route reads as marching unless ``raw``."""
         reply = self.session.request("game/HD_GetPlayerArmys", {})
-        return reply.get("list", []) or []
+        out = reply.get("list", []) or []
+        if self.router is not None and not raw:
+            return self.router.mark_busy(out)
+        return out
 
     def rename_army(self, index: int, army_uid: str, name: str) -> dict:
         """Rename an army (GAME_HD_ModifyAmryName — the game's own misspelling).
@@ -508,11 +516,16 @@ class Actions:
         *,
         auto_back_type: int = 0,
         same_speed: bool = False,
+        direct: bool = False,
     ) -> dict:
         """March ``armies`` to occupy/attack cell ``target`` (GAME_HD_OCCUPYCELL).
 
-        ``armies`` are AreaArmyInfo dicts (need ``index`` and ``uid``).
+        ``armies`` are AreaArmyInfo dicts (need ``index`` and ``uid``). With a router the
+        armies take the fastest route there (the attack is its last leg); ``direct``
+        sends this very leg (the router's own call).
         """
+        if self.router is not None and not direct and not auto_back_type:
+            return self.router.send(self, armies, target, attack=True, same_speed=same_speed)
         indexs = [int(a["index"]) for a in armies]
         uids = [str(a["uid"]) for a in armies]
         reply = self.session.request("game/HD_OccupyCell", {
@@ -597,12 +610,15 @@ class Actions:
         target: int,
         *,
         same_speed: bool = False,
+        direct: bool = False,
     ) -> dict:
         """March ``armies`` to ``target`` without attacking (GAME_HD_MoveCellArmy).
 
-        Used to route wounded armies to a fort/city to heal. ``armies`` are
-        AreaArmyInfo dicts (need ``index`` and ``uid``).
+        ``armies`` are AreaArmyInfo dicts (need ``index`` and ``uid``). With a router the
+        armies take the fastest route; ``direct`` sends this very leg.
         """
+        if self.router is not None and not direct:
+            return self.router.send(self, armies, target, attack=False, same_speed=same_speed)
         indexs = [int(a["index"]) for a in armies]
         uids = [str(a["uid"]) for a in armies]
         reply = self.session.request("game/HD_MoveCellArmy", {

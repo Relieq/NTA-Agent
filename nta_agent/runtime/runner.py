@@ -202,6 +202,28 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         centers = ([main, main + 1, main + 600, main + 601] if main else []) + forts
         return owned, centers
 
+    _terrain_cache = {"key": None, "val": None}
+
+    def _route_terrain():
+        # the march router's view: main city, forts, owned cells (stops must be ours) —
+        # rebuilt only when FortService rewrites forts.json or the main city changes
+        from nta_agent.execution.routing import Terrain
+        main = int(getattr(session.state, "main_city_index", 0) or 0)
+        try:
+            key = (cfg.forts_path.stat().st_mtime, main)
+        except OSError:
+            key = (None, main)
+        if key != _terrain_cache["key"]:
+            owned, _centers = _territory_from_forts()
+            _terrain_cache["key"] = key
+            _terrain_cache["val"] = Terrain(main=main, forts=frozenset(_forts_from_json()),
+                                            owned=frozenset(owned))
+        return _terrain_cache["val"]
+
+    from nta_agent.execution.routing import Router
+    router = Router(_route_terrain, on_event=on_event)
+    agent.actions.router = router   # every move/occupy takes the fastest route
+
     def _ally_cells():
         # ally land an army may stand on (the client's move button works on `isOneAlliance` cells)
         try:
@@ -288,7 +310,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         if getattr(rule, "name", "") == "occupy_cell":
             rule.on_event = log.append
             rule.threats_source = _enemy_from_forts  # defend contested border cells (P2)
-            rule.territory_source = _territory_from_forts  # bridging (forward staging)
+            rule.territory_source = _territory_from_forts  # heal / dig staging cells
+            rule.route_terrain = _route_terrain            # rank targets by routed march time
             rule.lessons_source = _active_lessons  # Inc 3: contextual lesson recall
             rule.dig_source = dig.next_target      # dig the planned path (after confirm)
             rule.dig_hard_sink = dig.report_hard
@@ -504,6 +527,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         _safe(_write_smelt_view, state)
         # pick up dashboard edits + stop the brain from clobbering them (shared obj)
         _safe(reload_into, profile, cfg.profile_path)
+        if read_mode(cfg.control_path) != "pause":
+            _safe(router.tick, agent.actions)   # next leg for armies that reached a stop
         if rescue is not None and read_mode(cfg.control_path) != "pause":
             _safe(rescue.tick, state)
         run_services(state, cfg, service, brain, forts, _safe, observer=observer)
