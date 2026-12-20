@@ -1,4 +1,4 @@
-"""Recruit rule: unlocked-pawn gating, army room / new army, affordability (fakes)."""
+"""Recruit rule: unlocked-pawn gating, army room (never a new army), affordability (fakes)."""
 from dataclasses import dataclass, field
 
 from nta_agent.execution.heuristics import Recruit
@@ -54,21 +54,19 @@ def test_skips_locked_army():
     assert all(c[2] != "A" for c in act.calls)   # never recruits into the locked army
 
 
-def test_creates_new_army_when_all_full():
+def test_never_creates_a_new_army_on_its_own():
+    """User 2026-12-20: an empty 'D1' kept appearing. New armies come only from the
+    player's chat orders or mechanisms that need one (leveling buffer) — the generic
+    top-up only fills armies that exist."""
     st = _state([3101])
     full = {"uid": "A", "pawns": [{}] * 9, "state": None}
     act = FakeActions(st, armys=[full])
     r = Recruit(config=False)
-    assert r.applies(st, act) is True
-    r.act(act)
-    assert act.calls[0][2] == "" and act.calls[0][3] == "D1"  # new army (first unused name)
+    assert r.applies(st, act) is False
+    assert act.calls == []
+    assert r.applies(st, FakeActions(st, armys=[])) is False   # not even with no army
 
 
-def test_blocks_at_army_cap():
-    st = _state([3101])
-    armys = [{"uid": f"A{i}", "pawns": [{}] * 9, "state": None} for i in range(4)]
-    r = Recruit(config=False, max_armies=4)
-    assert r.applies(st, FakeActions(st, armys=armys)) is False
 
 
 @dataclass
@@ -92,17 +90,15 @@ def test_500019_marks_army_full_and_does_not_retry_it():
     assert r.applies(st, act) is True          # optimistically picks A
     r.act(act)                                  # 500019 swallowed, A marked full
     assert act.calls == []                      # nothing recruited
-    # next pass: A is known-full -> skip it and create a new army instead
-    assert r.applies(st, act) is True
-    r.act(act)
-    assert act.calls == [("bar", 3101, "", "D1")]
+    # next pass: A is known-full -> skip it (and no new army is made instead)
+    assert r.applies(st, act) is False
 
 
 def test_full_mark_cleared_when_army_pawn_count_changes():
     st = _state([3101])
     act = FailingActions(st, armys=[{"uid": "A", "pawns": [{}, {}], "state": None}],
                          full_uids={"A"})
-    r = Recruit(config=False, max_armies=1)  # can't create new army -> only A
+    r = Recruit(config=False)
     assert r.applies(st, act) is True
     r.act(act)                                # A marked full at 2 pawns
     assert r.applies(st, act) is False        # A still full at 2 -> nothing to do
@@ -111,39 +107,8 @@ def test_full_mark_cleared_when_army_pawn_count_changes():
     assert r.applies(st, act) is True
 
 
-def test_500054_stops_creating_new_armies():
-    from nta_agent.io.api.client import ApiError
-    st = _state([3101])
-
-    class FullActions(FakeActions):
-        def drill_pawn(self, build_uid, pawn_id, *, index=None, army_uid="", army_name=""):
-            if not army_uid:  # creating a new army -> server: at army cap
-                raise ApiError("game/HD_DrillPawn: ecode.500054")
-            self.calls.append((build_uid, pawn_id, army_uid, army_name)); return {}
-
-    # one full army -> rule wants to create a new one -> 500054 -> learn the cap
-    act = FullActions(st, armys=[{"uid": "A", "pawns": [{}] * 9, "state": None}])
-    r = Recruit(config=False)
-    assert r.applies(st, act) is True
-    r.act(act)                       # 500054 -> _max_army_count learned
-    assert act.calls == []
-    assert r.applies(st, act) is False   # won't try to create a new army again
 
 
-def test_new_army_name_avoids_armies_outside_the_city():
-    """Live 2026-09-25: 4 armies named 'D1' — the name was picked from the CITY's
-    armies only, so a 'D1' out on the map didn't count."""
-    st = _state([3101])
-    full = [{"uid": f"c{i}", "name": f"D{i+2}", "pawns": [{}] * 9, "state": None} for i in range(2)]
-
-    class Everywhere(FakeActions):
-        def get_player_armys(self):
-            return full + [{"uid": "far", "name": "D1", "pawns": [{}] * 9, "state": 2}]
-    act = Everywhere(st, armys=full)
-    r = Recruit(config=False)
-    assert r.applies(st, act) is True
-    r.act(act)
-    assert act.calls[-1][3] == "D4"          # D1 (far away), D2, D3 (in city) are taken
 
 
 def test_stands_down_while_a_strike_group_is_recruiting():
@@ -184,7 +149,7 @@ def test_recruit_respects_the_main_city_pawn_cap(monkeypatch):
     st = _state([3101])
     full5 = {"uid": "A", "pawns": [{"id": 3101}] * 5, "state": None}
     act = FakeActions(st, armys=[full5])
-    r = Recruit(config=False, max_armies=1)
+    r = Recruit(config=False)
     assert r.applies(st, act) is False
 
 
