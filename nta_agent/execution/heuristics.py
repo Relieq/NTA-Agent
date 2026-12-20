@@ -1391,13 +1391,12 @@ class Recruit:
 
     A pawn must be *unlocked* (present in player.pawnSlots) before it can be
     drilled — drilling a locked pawn returns ecode.500017. We recruit into a city
-    army that has room (<9 pawns), or create a new one while under the army cap.
+    army that has room (<9 pawns); this rule never creates a new army.
     Unlocking new pawn types (StudySelect) is a separate concern left to strategy.
     """
     name: str = "recruit"
     barracks_id: int = 2004
     max_army_pawns: int = 9
-    max_armies: int = 4
     fail_cooldown: int = 10
     config: object = None
     profile: object = None    # Profile: fill armies toward army.composition
@@ -1412,11 +1411,8 @@ class Recruit:
     # rejected. The per-army cap is not in the data (it varies by army), so we learn
     # it: skip an army marked full until its pawn count changes.
     _full: dict = field(default_factory=dict)
-    _max_army_count: int = 0   # learned army cap (ecode.500054); 0 = unknown
-    _new_army_at: int = 0      # army count when the pending create was queued
 
     ARMY_FULL_ECODE = "ecode.500019"
-    ARMY_COUNT_FULL_ECODE = "ecode.500054"  # PLAYER_FULL_ARMY: at getArmyMaxCount
 
     def _is_full(self, army: dict) -> bool:
         uid = str(army.get("uid"))
@@ -1556,20 +1552,12 @@ class Recruit:
             if main in unlocked and self._affordable(state, main, reserve):
                 room, fill = a, main
                 break
-        if room:
-            self._pending = (bu, fill, str(room["uid"]), "", len(room.get("pawns", [])))
-        elif len(armys) < self.max_armies and not (
-                self._max_army_count and len(armys) >= self._max_army_count):
-            # Name against ALL the player's armies — the city list misses those out on
-            # the map (live: 4 armies ended up named 'D1').
-            try:
-                everyone = actions.get_player_armys() or armys
-            except Exception:
-                everyone = armys
-            self._pending = (bu, pawn, "", _unused_army_name(everyone), 0)
-            self._new_army_at = len(armys)  # to learn the cap if the server rejects
-        else:
+        # Only armies that EXIST are topped up — never a new one (user 2026-12-20: an empty
+        # 'D1' kept appearing). New armies come from the player's chat orders (strike goal,
+        # pawn moves) or mechanisms that need one (leveling buffer), not from here.
+        if not room:
             return False
+        self._pending = (bu, fill, str(room["uid"]), "", len(room.get("pawns", [])))
         return True
 
     def act(self, actions: Actions) -> None:
@@ -1585,11 +1573,6 @@ class Recruit:
             # error worth surfacing every cooldown.
             if au and self.ARMY_FULL_ECODE in str(e):
                 self._full[str(au)] = count
-                return
-            # At the army cap (PLAYER_FULL_ARMY): stop trying to create new armies
-            # until one is dismissed (army count drops below the learned cap).
-            if not au and self.ARMY_COUNT_FULL_ECODE in str(e):
-                self._max_army_count = self._new_army_at or 1
                 return
             self._cooldown = self.fail_cooldown
             raise
