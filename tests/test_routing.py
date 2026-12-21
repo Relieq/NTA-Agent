@@ -236,3 +236,23 @@ def test_router_does_not_attack_a_cell_that_became_ours_on_the_way():
         r.tick(acts)
     assert all(c[0] == "move" for c in acts.calls) and r.routes == []
     assert ("route_dropped", {"why": "already_ours", "dest_xy": [109, 101]}) in events
+
+
+def test_launch_cell_is_the_last_stop_of_the_attack_route():
+    # a battle's entry side depends on where the attack leg leaves from: the forecast asks
+    # the router for it instead of using where the army stands now
+    from nta_agent.execution.routing import Router, plan
+    t = _terrain_for_launch()
+    start, dest = t.main, 573 * 600 + 259
+    stops, _ = plan(start, dest, t, attack=True)
+    r = Router(lambda: t)
+    assert r.launch_cell(start, dest) == (stops[-1] if stops else start)
+    assert r.launch_cell(dest, dest) == dest
+    assert Router(lambda: None).launch_cell(start, dest) == start
+
+
+def _terrain_for_launch():
+    from nta_agent.execution.routing import Terrain
+    main = 579 * 600 + 266
+    owned = {y * 600 + x for x in range(258, 276) for y in range(568, 586)}
+    return Terrain(main=main, forts={573 * 600 + 267}, owned=owned)
