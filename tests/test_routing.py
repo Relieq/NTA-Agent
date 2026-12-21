@@ -256,3 +256,13 @@ def _terrain_for_launch():
     main = 579 * 600 + 266
     owned = {y * 600 + x for x in range(258, 276) for y in range(568, 586)}
     return Terrain(main=main, forts={573 * 600 + 267}, owned=owned)
+
+
+def test_a_new_order_for_one_army_leaves_the_others_on_their_route():
+    # live 2026-12-21: sending one army home stranded the two it marched with
+    a, b = i(93, 100), i(109, 101)
+    r = Router(lambda: T)
+    acts = Acts([_army("A", a), _army("B", a)])
+    r.send(acts, [{"uid": "A", "index": a}, {"uid": "B", "index": a}], b, attack=True)
+    r.send(acts, [{"uid": "A", "index": a}], i(50, 50), attack=False)
+    assert [rt.uids for rt in r.routes if rt.dest == b] == [["B"]]

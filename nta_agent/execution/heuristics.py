@@ -1377,6 +1377,8 @@ class OccupyCell:
                                        reserved | off_limits | self._away_uids())
             if g in ("gather", "balance"):
                 return True
+            if self.level_trip is not None:   # a trip may have started just now: the
+                reserved.update(self.level_trip.uids())   # sweep below must not use it
             if g is not None and g != "wait":
                 plan, kind = g, "group_strike_attack"
             else:
