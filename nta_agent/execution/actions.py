@@ -593,6 +593,12 @@ class Actions:
         return self.session.request("game/HD_DismissPawn",
                                     {"index": int(index), "armyUid": str(army_uid), "uid": str(pawn_uid)})
 
+    def cancel_pawn_lving(self, index: int, queue_uid: str) -> dict:
+        """Cancel a queued normal level-up (GAME_HD_CancelPawnLving ``{index, uid}``, uid = the
+        QUEUE entry's uid). The cost comes back only if it had not started yet (engine)."""
+        return self.session.request("game/HD_CancelPawnLving",
+                                    {"index": int(index), "uid": str(queue_uid)})
+
     def pawn_lving(self, index: int, army_uid: str, pawn_uid: str) -> dict:
         """Normal (exp-book) pawn level-up (GAME_HD_PawnLving). Queued/timed; locks
         the army (LVING). Reply carries updated queues + army."""

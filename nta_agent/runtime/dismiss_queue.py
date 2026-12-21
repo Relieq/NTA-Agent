@@ -49,6 +49,28 @@ class DismissQueue:
                        "tries": 0, "wait": 0, "missing": 0}
         self._save(d)
 
+    @staticmethod
+    def _cancel_leveling(actions, pawn_uids, army, on_event) -> bool:
+        """500079: a pawn to dismiss is in the level-up queue. Cancel its queue entries
+        (a level-up spent on a pawn the player is dismissing is wasted). True if any was."""
+        try:
+            queue = (actions._player() or {}).get("pawnLevelingQueues") or []
+        except Exception:
+            return False
+        want = {str(u) for u in pawn_uids}
+        done = 0
+        for item in queue:
+            if isinstance(item, dict) and str(item.get("puid")) in want and item.get("uid"):
+                try:
+                    actions.cancel_pawn_lving(int(item.get("index", 0) or 0), str(item["uid"]))
+                    done += 1
+                except Exception:
+                    pass
+        if done:
+            on_event("dismiss_cancel_leveling", {"uid": str(army.get("uid")),
+                                                 "name": army.get("name"), "count": done})
+        return bool(done)
+
     # ---- work ----------------------------------------------------------- #
     def process(self, actions, on_event) -> None:
         d = self.pending()
@@ -88,6 +110,10 @@ class DismissQueue:
             except Exception as e:
                 m = _ECODE.search(str(e))
                 code = m.group(1) if m else ""
+                if code == "500079" and job["scope"] == "pawns" and self._cancel_leveling(
+                        actions, job.get("pawn_uids") or [], army, on_event):
+                    job["wait"] = 1       # the player confirmed the dismissal: stop leveling it
+                    continue
                 job["tries"] = job.get("tries", 0) + 1
                 if code in TRANSIENT and job["tries"] < self.max_tries:
                     job["wait"] = self.retry_ticks
