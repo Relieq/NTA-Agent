@@ -286,7 +286,9 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
 
     from nta_agent import paths as _lt_paths
     from nta_agent.execution.level_trip import LevelTrip
-    _level_trip = LevelTrip(path=_LtPath(_lt_paths.run_dir()) / "level_trip.json")
+    from nta_agent.runtime import world_random as _lt_wr
+    _level_trip = LevelTrip(path=_LtPath(_lt_paths.run_dir()) / "level_trip.json",
+                            cost_source=lambda: _lt_wr.load_pawn_costs(cfg.world_random_path))
     # Surface the occupy planner's reasoning (chosen army + predicted loss) to the log.
     for rule in _rules:
         # F2/brain: rules that back off on insufficient resources report it (res_depletion).
