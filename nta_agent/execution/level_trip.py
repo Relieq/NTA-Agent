@@ -31,20 +31,40 @@ def _under(army, target_lv) -> list:
                   key=lambda p: int(p.get("lv", 0) or 0))
 
 
-def batch(army, target_lv, rows, books, max_session_s) -> tuple[list, float]:
+def step_cost(rows, pawn, cost_map=None) -> dict | None:
+    """Books, cereal and seconds of this pawn's next level-up at THIS match's prices
+    (the server's per-pawn base cost x the level factor; the table's books)."""
+    from nta_agent.execution.pawn_cost import cereal_cost, level_time
+    pid, lv = int(pawn.get("id", 0) or 0), int(pawn.get("lv", 0) or 0)
+    step = level_step(rows, pid, lv)
+    if step is None:
+        return None
+    return {"books": step["books"], "cereal": cereal_cost(pid, step["cereal"], cost_map, lv),
+            "time_s": level_time(pid, step["time_s"], cost_map, lv)}
+
+
+def batch(army, target_lv, rows, books, max_session_s=None, cost_map=None,
+          cereal=None) -> tuple[list, float]:
     """The pawns (lowest level first, one level each) this army would level in one
-    stay, and the stay's seconds: as many as the books and ``max_session_s`` allow."""
-    picked, secs, left = [], 0.0, int(books or 0)
+    stay, and the stay's seconds: as many as the books and cereal on hand (and an
+    optional ``max_session_s``) allow. A level-up costs a LOT of cereal (live
+    2026-12-21: 3101 lv3 -> 1644, the table says 464), so a trip is only worth it
+    for what can be paid now — an army must not sit at home for hours of income."""
+    picked, secs = [], 0.0
+    left_b = int(books or 0)
+    left_c = None if cereal is None else int(cereal)
     for p in _under(army, target_lv):
-        step = level_step(rows, int(p.get("id", 0) or 0), int(p.get("lv", 0) or 0))
+        step = step_cost(rows, p, cost_map)
         if step is None or not step["time_s"]:
             continue
-        if step["books"] > left or (max_session_s is not None
-                                    and secs + step["time_s"] > max_session_s):
+        if step["books"] > left_b or (left_c is not None and step["cereal"] > left_c) \
+                or (max_session_s is not None and secs + step["time_s"] > max_session_s):
             break
         picked.append(p)
         secs += step["time_s"]
-        left -= step["books"]
+        left_b -= step["books"]
+        if left_c is not None:
+            left_c -= step["cereal"]
     return picked, secs
 
 
@@ -55,6 +75,7 @@ class LevelTrip:
     max_session_s: object = None   # optional cap on a stay (None = the books decide)
     slack_s: float = 1800.0        # a trip older than march + stay + this ends anyway
     clock: object = None
+    cost_source: object = None     # () -> {pawn_id: base cost} of this match
     _state: object = None
     _loaded: bool = False
 
@@ -111,14 +132,21 @@ class LevelTrip:
         return self._now() - t["started"] > 2 * t["travel_s"] + t["session_s"] + self.slack_s
 
     # ---- choosing --------------------------------------------------------- #
-    def propose(self, members, target_lv, rows, books, travel_s):
+    def cost_map(self) -> dict:
+        try:
+            return dict(self.cost_source() or {}) if self.cost_source else {}
+        except Exception:
+            return {}
+
+    def propose(self, members, target_lv, rows, books, travel_s, cereal=None):
         """(army, pawns, stay_s, march_s) for the best army to send home, or None.
         ``travel_s(army)`` = seconds of its march home."""
         best = None
         for a in members:
             if int(a.get("state", 0) or 0) != 0:
                 continue
-            pawns, secs = batch(a, target_lv, rows, books, self.max_session_s)
+            pawns, secs = batch(a, target_lv, rows, books, self.max_session_s,
+                                cost_map=self.cost_map(), cereal=cereal)
             if not pawns:
                 continue
             try:

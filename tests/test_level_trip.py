@@ -128,3 +128,25 @@ def test_trip_waits_at_home_for_cereal_without_a_refused_call():
     assert events[-1][1]["short"] == ["lương"] and events[-1][1]["need"]["lương"] == 100
     rule._cooldown = 0
     assert rule.applies(_rich(cereal=500), acts) is True
+
+
+def test_a_level_up_costs_this_matchs_price_and_needs_the_cereal_on_hand():
+    # live 2026-12-21: 3101 lv3 cost 6 x 274 = 1644 cereal (table: 464) -> ecode.500012
+    a = _army("A", [("p3", 3), ("q3", 3)])
+    cost = {3101: 274}
+    pawns, secs = batch(a, 4, ROWS, books=10, cost_map=cost, cereal=2000)
+    assert [p["uid"] for p in pawns] == ["p3"] and secs == 1644    # 2 x 1644 > 2000
+    assert batch(a, 4, ROWS, books=10, cost_map=cost, cereal=1000)[0] == []
+    trip = LevelTrip(cost_source=lambda: cost)
+    assert trip.propose([_army("A", [("p3", 3)], index=AWAY)], 4, ROWS, 10,
+                        lambda _a: 60, cereal=1000) is None
+
+
+def test_the_trip_waits_for_the_match_price_not_the_tables():
+    trip = LevelTrip(cost_source=lambda: {3101: 274})
+    trip.start("A", 1, 60, 600)
+    events = []
+    rule = _rule(trip, events)
+    acts = TripActions([_army("A", [("p3", 3)])])
+    assert rule.applies(_rich(cereal=1000), acts) is False
+    assert events[-1][1]["need"]["lương"] == 1644 and acts.calls == []

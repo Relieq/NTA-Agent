@@ -967,7 +967,8 @@ class OccupyCell:
         main = actions.main_city_index()
         cand = [a for a in members if str(a.get("uid")) in grp]
         prop = self.level_trip.propose(cand, target, rows, state.resources.exp_book,
-                                       lambda a: march_home_s(actions, a, main))
+                                       lambda a: march_home_s(actions, a, main),
+                                       cereal=state.resources.cereal)
         if prop is None:
             return False
         army, pawns, stay, march = prop
@@ -2340,8 +2341,9 @@ class Leveling:
                 self._rows = GameConfig.load().table("pawnAttr")
             except Exception:
                 self._rows = {}
-        from nta_agent.execution.buffer_plan import level_step
-        step = level_step(self._rows, int(pawn.get("id", 0) or 0), int(pawn.get("lv", 0) or 0))
+        from nta_agent.execution.level_trip import step_cost
+        cmap = self.trip.cost_map() if self.trip is not None else {}
+        step = step_cost(self._rows, pawn, cmap)
         return {"lương": step["cereal"], "sách": step["books"]} if step else {}
 
     def _trip_step(self, state, actions, trip, armies, target) -> bool:

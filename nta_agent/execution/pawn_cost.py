@@ -18,3 +18,9 @@ def cereal_cost(pawn_id: int, table_cost: int, cost_map: dict | None, lv: int = 
     if not base or int(pawn_id) in _TABLE_ONLY or not 0 <= int(lv) < len(PAWN_COST_LV_LIST):
         return int(table_cost)
     return PAWN_COST_LV_LIST[int(lv)] * base
+
+
+def level_time(pawn_id: int, table_time: int, cost_map: dict | None, lv: int) -> int:
+    """Seconds for one level-up from ``lv`` (engine getPawnCostTime: the same per-match
+    base x PAWN_COST_LV_LIST[lv], before policy speed-ups)."""
+    return cereal_cost(pawn_id, table_time, cost_map, lv)

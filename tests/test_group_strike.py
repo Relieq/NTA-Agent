@@ -191,7 +191,7 @@ class _Trip:
     def uids(self):
         return {self._active["uid"]} if self._active else set()
 
-    def propose(self, members, target, rows, books, travel_s):
+    def propose(self, members, target, rows, books, travel_s, cereal=None):
         self.seen = [a["uid"] for a in members]
         return self.prop
 
@@ -230,7 +230,7 @@ def test_the_others_strike_while_one_army_is_home_leveling():
                                loss_percent=0.0, pawn_survival=[])
     out = r._group_strike(_cands(), _plans_for(armies), two_win, TripActs(armies),
                           SimpleNamespace(raw={}, main_city_index=7,
-                                          resources=SimpleNamespace(exp_book=9)), {"g3"})
+                                          resources=SimpleNamespace(exp_book=9, cereal=5000)), {"g3"})
     locks = [d for k, d in ev if k == "group_strike"]
     assert locks and locks[0]["armies"] == ["g1", "g2"]
     assert out == "gather" and [a["uid"] for a in r._rally[0]] == ["g2"]   # not g3
@@ -242,7 +242,7 @@ def test_a_cell_only_the_full_group_takes_waits_for_the_army_on_its_trip():
     armies = [_army("g1", RICH - 1), _army("g2", RICH - 2), _army("g3", 7)]
     out = r._group_strike(_cands(), _plans_for(armies), _predict, TripActs(armies),
                           SimpleNamespace(raw={}, main_city_index=7,
-                                          resources=SimpleNamespace(exp_book=9)), {"g3"})
+                                          resources=SimpleNamespace(exp_book=9, cereal=5000)), {"g3"})
     assert out is None and r._group_target is None
 
 
@@ -254,7 +254,7 @@ def test_between_strikes_one_army_goes_home_to_level():
     acts = TripActs(armies)
     out = r._group_strike(_cands(), _plans_for(armies), _predict, acts,
                           SimpleNamespace(raw={}, main_city_index=7,
-                                          resources=SimpleNamespace(exp_book=9)), set())
+                                          resources=SimpleNamespace(exp_book=9, cereal=5000)), set())
     assert out is None and r._group_target is None
     assert trip.started == ("g2", 2) and acts.moves == [(["g2"], 7)]
     assert ev[-1][0] == "level_trip" and ev[-1][1]["pawns"] == 2
