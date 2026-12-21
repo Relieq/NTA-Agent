@@ -410,3 +410,11 @@ def test_lesson_levers_drop_strike_target():
     out = _safe_lever_edits({"army": {"strike_target": [{"pawn_id": 3305, "armies": 1}]},
                              "occupy": {"expansion": "spiral"}}, set(), None)
     assert "army" not in out and "occupy" not in out   # the pattern is the player's
+
+
+def test_avoid_monsters_is_the_players_and_saved_from_the_dashboard(tmp_path):
+    from nta_agent.brain.guard import sanitize_edits
+    from nta_agent.execution.profile import load_profile
+    prof = load_profile(tmp_path / "none.json")
+    clean = sanitize_edits({"occupy": {"avoid_monsters": [4109, "4110", "x"]}}, prof, set())
+    assert clean["occupy"]["avoid_monsters"] == [4109, 4110]
