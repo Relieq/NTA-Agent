@@ -134,3 +134,20 @@ def test_a_cell_not_even_the_whole_group_takes_is_set_aside_for_the_next_ones():
     assert r._group_strike(cands, _plans_for(armies), pred, Acts(armies), STATE, set()) is None
     assert r._group_strike(cands, _plans_for(armies), pred, Acts(armies), STATE, set()) == "gather"
     assert r._group_target[0] == rich2
+
+
+def test_the_whole_group_is_judged_with_the_order_the_attack_will_use():
+    ev = []
+    r = _rule(ev)
+    seen = []
+    r._recall_order = lambda cand, default: seen.append(default) or "tank_first"
+    armies = [_army(u, RICH - 1) for u in GROUP]
+    import nta_agent.execution.order_strategies as os_
+    orig = os_.colocated_orders
+    got = []
+    os_.colocated_orders = lambda grp, order="auto", **k: got.append(order) or orig(grp, order, **k)
+    try:
+        r._whole_group_wins(SimpleNamespace(index=RICH, land_id=9), armies, _predict, 0)
+    finally:
+        os_.colocated_orders = orig
+    assert got == ["tank_first"]

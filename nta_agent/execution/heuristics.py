@@ -827,6 +827,9 @@ class OccupyCell:
         order = "auto"
         if self.profile is not None:
             order = (self.profile.occupy.get("policy") or {}).get("order") or "auto"
+        # the order the attack itself will use (a lesson for these guardians can force one):
+        # judged with every order, (276,582) looked clean and then wasn't (live 2026-12-21)
+        order = self._recall_order(cand, order)
         ok = False
         for label, armies in colocated_orders(healed, order):
             if len(armies) < len(members):
