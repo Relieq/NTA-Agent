@@ -8,7 +8,6 @@ older predictors and for army *selection*; they no longer drive the decision.
 from __future__ import annotations
 
 from pathlib import Path
-
 from typing import Any
 
 from nta_agent.execution.predictors.battle import BattlePrediction, default_pawn_power
