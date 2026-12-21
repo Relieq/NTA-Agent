@@ -150,3 +150,29 @@ def test_the_autonomous_brain_loop_can_never_dismiss():
     out = sanitize_edits({"army_dismissals": [{"uid": "A", "scope": "army"}],
                           "occupy": {"max_loss": 5}}, load_profile("nonexistent"), {"A"})
     assert "army_dismissals" not in out
+
+
+def test_a_pawn_being_leveled_has_its_level_up_cancelled_then_is_dismissed(tmp_path):
+    # live 2026-12-21: the two lv1 pawns to dismiss were in the level-up queue (500079)
+    class Lving(Acts):
+        queue = [{"uid": "Q1", "index": 100, "auid": "A", "puid": "A0"}]
+        cancelled = []
+
+        def _player(self):
+            return {"pawnLevelingQueues": list(self.queue)}
+
+        def cancel_pawn_lving(self, index, quid):
+            self.cancelled.append((index, quid))
+            self.queue = []
+
+        def dismiss_pawn(self, index, uid, pawn_uid):
+            if any(q["puid"] == pawn_uid for q in self.queue):
+                raise RuntimeError("game/HD_DismissPawn: ecode.500079")
+            super().dismiss_pawn(index, uid, pawn_uid)
+    q = DismissQueue(tmp_path / "q.json")
+    q.add("A", "pawns", ["A0"])
+    acts, ev = Lving([dict(a) for a in ARMIES]), []
+    for _ in range(3):
+        q.process(acts, lambda k, d: ev.append(k))
+    assert acts.cancelled == [(100, "Q1")] and ("pawn", 100, "A", "A0") in acts.calls
+    assert "dismiss_cancel_leveling" in ev and "dismiss_failed" not in ev

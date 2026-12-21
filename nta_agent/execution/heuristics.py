@@ -1083,6 +1083,17 @@ class OccupyCell:
             except Exception:
                 claimed = set()
             cands = [c for c in cands if int(c.index) not in claimed]
+        # guardians the player has said to leave alone for now (occupy.avoid_monsters; user
+        # 2026-12-21: every pawn lost today died to 4109, which the forecast called clean)
+        avoid = set()
+        if self.profile is not None:
+            try:
+                avoid = {int(x) for x in (self.profile.occupy.get("avoid_monsters") or ())}
+            except (TypeError, ValueError):
+                avoid = set()
+        if avoid:
+            cands = [c for c in cands
+                     if not any(int(p.get("id", 0) or 0) in avoid for p in (c.defenders or []))]
         self._cooldown = self.discover_every  # throttle regardless of outcome
         self._stamina = int(getattr(state.resources, "stamina", 0) or 0)
         self._main = int(state.main_city_index or 0)

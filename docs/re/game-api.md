@@ -129,7 +129,7 @@ Mô hình chi phí rương/loot: `execution/treasure_model.py`, cơ chế: [trea
 | `HD_ChangePawnAttr` / `HD_ChangePawnPortrayal` / `HD_UsePawnSkin` | ❓ | — | Đổi thuộc tính / hoạ tượng / skin pawn. |
 | `HD_PawnLving` | 🔶 | `{index, auid, puid}` | **Nâng PHỔ THÔNG** = tốn **sách exp (exp_book)**, có **hàng đợi/thời gian** (`pawnLvingQueues`), **KHÓA đội** (state LVING, không điều động). Reply: `queues`+`army`. |
 | `HD_UseUpScrollUpPawnLv` | 🔶 | `{index, armyUid, uid}` | **Nâng TRỰC TIẾP** = tốn **quyển trục (up_scroll)**, **tức thì**, KHÔNG khóa đội / không chờ. |
-| `HD_CancelPawnLving` | ❓ | — | Huỷ nâng phổ thông đang trong hàng đợi. |
+| `HD_CancelPawnLving` | 🔶 | `{index, uid}` | Huỷ nâng phổ thông đang trong hàng đợi (`uid` = uid của mục hàng đợi, không phải của lính). Chỉ hoàn phí nếu chưa bắt đầu. `actions.cancel_pawn_lving`; hàng đợi giải tán dùng khi lính cần giải tán đang nâng cấp (500079). |
 | `HD_GetPawnDeadLvMap` | ❓ | — | Map cấp-khi-chết. |
 
 ## 9. Ceri (mở khoá binh chủng/policy/equip — người chơi quyết)

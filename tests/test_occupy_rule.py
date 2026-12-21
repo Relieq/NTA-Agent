@@ -613,3 +613,23 @@ def test_occupy_skips_a_cell_another_army_is_routed_to(claimed):
         rule.act(act)
     sent = [c for c in act.calls if c[1] == center - 1]
     assert (not sent) if claimed else sent
+
+
+def test_occupy_leaves_cells_guarded_by_an_avoided_monster():
+    from types import SimpleNamespace
+    center = 182 * W + 526
+    st = GameState(source="api"); st.user.uid = "me"; st.main_city_index = center
+    st.resources.stamina = 10
+    areas = {center: _cell(owner="me", city=1001), center - 1: _cell(owner="", pawns=[50])}
+    areas[center - 1]["armys"][0]["pawns"][0]["id"] = 4109
+    act = FakeActions(areas=areas, armies=[
+        {"index": center, "uid": "A", "pawns": [{"hp": 500}, {"hp": 500}], "state": None}])
+    prof = SimpleNamespace(occupy={"max_loss": 100, "avoid_monsters": [4109]},
+                           army={"group": [], "presets": {}, "active": ""})
+    rule = OccupyCell(radius=1, predictor=BattlePredictor(), profile=prof)
+    if rule.applies(st, act):
+        rule.act(act)
+    assert act.calls == []
+    prof.occupy["avoid_monsters"] = []
+    rule._cooldown = 0
+    assert rule.applies(st, act) and (rule.act(act) or act.calls)
