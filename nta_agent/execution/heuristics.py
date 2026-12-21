@@ -9,6 +9,7 @@ housekeeping that keeps the account ticking over.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
 from nta_agent.execution.actions import Actions
@@ -421,7 +422,9 @@ class OccupyCell:
     group_strike_top: int = 2          # rich cells checked with the whole group per sweep
     group_strike_patience_s: float = 2700.0   # locked this long without attacking -> let go
     group_strike_cool_s: float = 1800.0       # a cell the whole group can't take is left this long
-    _group_target: object = None       # (cell, locked_at)
+    group_state_path: object = None    # file keeping the group-strike lock across restarts
+    _group_target_v: object = None     # (cell, locked_at)
+    _group_loaded: bool = False
     _stage_block: dict = field(default_factory=dict)  # gather cell -> retry-after (it was full)
     _group_skip: dict = field(default_factory=dict)  # cell -> retry-after (hard / gave up)
     _group_eval: dict = field(default_factory=dict)  # (cell, roster) -> (verdict, at)
@@ -974,6 +977,34 @@ class OccupyCell:
                             "pairs": sum(len(b[2]) for b in self._balance)})
                     return True
         return False
+
+    @property
+    def _group_target(self):
+        """The rich cell the whole farm group is gathering for, (cell, locked_at). Kept on
+        disk: a restart used to drop it and the group was gathered again from scratch."""
+        if not self._group_loaded:
+            self._group_loaded = True
+            if self.group_state_path is not None:
+                try:
+                    import json
+                    v = json.loads(Path(self.group_state_path).read_text(encoding="utf-8"))
+                    if v:
+                        self._group_target_v = (int(v[0]), float(v[1]))
+                except Exception:
+                    pass
+        return self._group_target_v
+
+    @_group_target.setter
+    def _group_target(self, value):
+        self._group_loaded = True
+        self._group_target_v = value
+        if self.group_state_path is not None:
+            try:
+                import json
+                Path(self.group_state_path).write_text(
+                    json.dumps(list(value) if value else None), encoding="utf-8")
+            except Exception:
+                pass
 
     @staticmethod
     def _from_launch(armies, target: int, actions):
