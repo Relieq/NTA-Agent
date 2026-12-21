@@ -241,3 +241,4 @@ def test_between_strikes_one_army_goes_home_to_level():
     assert out is None and r._group_target is None
     assert trip.started == ("g2", 2) and acts.moves == [(["g2"], 7)]
     assert ev[-1][0] == "level_trip" and ev[-1][1]["pawns"] == 2
+

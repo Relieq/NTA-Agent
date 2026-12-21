@@ -211,7 +211,15 @@ class Router:
         separately (each group from its own cell). Returns the first reply."""
         dest = int(dest)
         sent = {str(a.get("uid")) for a in armies}
-        self.routes = [r for r in self.routes if not sent & set(r.uids)]   # a new order wins
+        # a new order wins — for the armies it names only: the others on that route go on
+        # (live 2026-12-21: sending one army home stranded the two it marched with)
+        kept = []
+        for r in self.routes:
+            if sent & set(r.uids):
+                r.uids = [u for u in r.uids if u not in sent]
+            if r.uids:
+                kept.append(r)
+        self.routes = kept
         terrain = self._terrain()
         groups: dict = {}
         for a in armies:
