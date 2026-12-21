@@ -21,7 +21,7 @@ _SYSTEM = (
     '"policy":{"order":"auto|tank_first|dps_first"},'
     '"loot":{"enabled":bool,"min_reward_per_chest":number>=0}},'
     '"revive":{"enabled":bool},'
-    '"logistics":{"enabled":bool,"target":1-9,"redeploy":{armyUid:cellIndex}},'
+    '"logistics":{"enabled":bool,"target":1-9},'
     '"lessons":[{"trigger":{"kind":"battle_loss|res_depletion|stuck_goal",'
     '"match":{"monster_id":int?,"resource":str?,"goal":str?}},"diagnosis":"...",'
     '"resolution":{"lever_edits":{...}}|{"advice":"..."},"evidence":["<event id>"]}],'
@@ -75,15 +75,10 @@ _SYSTEM = (
     "context) — do NOT edit it; if you think a building should be raised or skipped, "
     "say so in advice instead.\n"
     "logistics.enabled turns on auto-filling under-strength armies (consolidate "
-    "pawns in the field, march short armies home to recruit). digest.ready_to_redeploy "
-    "lists armies now full+idle at the city awaiting orders. Regroup logic: if farming "
-    "continues, RALLY a ready army to the farm group — set logistics.redeploy[armyUid]="
-    "index of a digest.rally_points entry that has free_slots>0 (that is where army.group "
-    "sits); if it should join the farm roster too, also add its uid to army.group. If the "
-    "enemy is near (territory.enemy_cells / nearest_enemy_dist) keep it home to defend — "
-    "just leave it out of redeploy. The redeploy index MUST differ from the army's own "
-    "index (digest.armies[].index) and from main_city_index, and MUST have free_slots>0 "
-    "(<=5 armies/cell). If there is no rally_point with room, keep the army home."
+    "pawns in the field, march short armies home to recruit). You do NOT move armies: "
+    "digest.ready_to_redeploy lists full+idle city armies; if one of them should join "
+    "the farm group (army.group, the player's), say so in advice — armies outside the "
+    "group never fight alongside it, so sending one to the group's cell only takes a slot."
 )
 
 

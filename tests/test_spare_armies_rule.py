@@ -61,10 +61,20 @@ G1 = _a("G1", [3305] * 9, index=MAIN + 50)   # the farm group: never touched
 
 
 def test_gathers_idle_spares_home_and_leaves_the_group_alone(tmp_path):
-    acts = Acts([G1, _a("D6", [3201] * 9, index=MAIN + 7), _a("D7", [3201] * 9, index=MAIN + 9),
+    # mixed spares: they come home to be sorted
+    acts = Acts([G1, _a("D6", [3201] * 8 + [3305], index=MAIN + 7),
+                 _a("D7", [3201] * 8 + [3305], index=MAIN + 9),
                  _a("D1", [3305] * 4, index=MAIN + 3, state=1)])      # D1 marching: later
     _tick(_rule(tmp_path), acts)
     assert acts.calls == [("move", ["D6", "D7"], MAIN)]
+
+
+def test_pure_spares_are_left_where_they_stand(tmp_path):
+    # live 2026-12-21: CT and D1 (each one pawn type) were walked home 48 times a day
+    acts = Acts([G1, _a("D6", [3201] * 9, index=MAIN + 7), _a("D7", [3201] * 9, index=MAIN + 9),
+                 _a("D1", [3305] * 4, index=MAIN + 3)])
+    _tick(_rule(tmp_path), acts)
+    assert acts.calls == []
 
 
 def test_sorts_spares_at_the_city_one_op_a_tick_and_reserves_them(tmp_path):

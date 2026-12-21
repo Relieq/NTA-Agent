@@ -3358,6 +3358,10 @@ class SpareArmies:
         spot = main if len(spots) > 1 else next(iter(spots))
         away = [a for a in spares if int(a.get("index", 0) or 0) != spot]
         home = [a for a in spares if int(a.get("index", 0) or 0) == spot and is_idle(a)]
+        if away and not purity_ops(spares, _army_pawn_cap(state)):
+            # nothing to sort: pure spares fight from where they stand (live 2026-12-21:
+            # 48 walks home a day, CT and D1 pulled back after every solo win or rally)
+            return False
         if away:
             self._reserved = {str(a["uid"]) for a in spares}
             walk = [{"uid": str(a["uid"]), "index": int(a["index"])} for a in away if is_idle(a)]

@@ -265,6 +265,11 @@ class BrainService:
                 # rallies/recruits/dismisses troops, so it only comes from the PLAYER's
                 # chat request, confirmed on the dashboard (2026-09-25).
                 edits.pop("army", None)
+                # logistics.redeploy moved armies outside the farm group onto the group's
+                # cell, where they never fight with it and only take a slot (user
+                # 2026-12-21): the brain SUGGESTS a group change in advice instead.
+                if isinstance(edits.get("logistics"), dict):
+                    edits["logistics"].pop("redeploy", None)
                 # occupy.expansion is the player's too (user 2026-12-20: the brain kept
                 # flipping octopus <-> spiral on its own and the player never knew): a
                 # different pattern the brain wants becomes ADVICE, not an edit.

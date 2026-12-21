@@ -261,3 +261,10 @@ def test_act_quiets_500039():
     rule.owned_source = lambda: {MAIN, 5555}
     assert rule.applies(st, acts) is True
     rule.act(acts)   # must NOT raise (500039 is quiet)
+
+
+def test_the_brain_is_no_longer_asked_to_move_armies():
+    # user 2026-12-21: a redeploy put a non-group army on the group's cell (a slot taken,
+    # never fights with it); the brain suggests a group change in advice instead
+    from nta_agent.brain import llm
+    assert "redeploy" not in llm._SYSTEM.split("Schema:")[1].split("Only include")[0]
