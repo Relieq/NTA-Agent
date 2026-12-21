@@ -2505,6 +2505,9 @@ class Leveling:
                 actions.dismiss_army(a.index, a.level_uid, 0)
         except Exception as e:
             ecode = str(e).split("ecode.")[-1][:6] if "ecode." in str(e) else ""
+            if in_trip and self.on_event:   # a trip that can't go on says why
+                self.on_event("level_trip_wait", {"army": a.level_uid, "ecode": ecode,
+                                                  "msg": str(e)[:80]})
             if ecode in self.QUIET_ECODES:
                 # expected transient — already leveling / marching / out of books.
                 # Out-of-resources waits longer (books are slow to arrive).
