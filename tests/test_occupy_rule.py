@@ -180,11 +180,35 @@ def test_occupy_rule_defends_contested_border_first():
     }
     my_army = [{"index": center, "uid": "A", "pawns": [{"hp": 500}, {"hp": 500}], "state": None}]
     act = FakeActions(areas=areas, armies=my_army)
-    rule = OccupyCell(radius=1, predictor=BattlePredictor(),
+    from types import SimpleNamespace
+    prof = SimpleNamespace(occupy={"max_loss": 100, "defend_border": True},
+                           army={"group": [], "presets": {}, "active": ""})
+    rule = OccupyCell(radius=1, predictor=BattlePredictor(), profile=prof,
                       threats_source=lambda: {center - 2})  # enemy adjacent to center-1
     assert rule.applies(st, act) is True
     rule.act(act)
     assert act.calls[0][1] == center - 1  # defended the contested border cell
+
+
+@pytest.mark.parametrize("occupy", [{"max_loss": 100}, {"max_loss": 100, "defend_border": False}])
+def test_border_defense_is_off_unless_the_player_turns_it_on(occupy):
+    # user 2026-12-21: defense kept borrowing the farm group, no group strike ever met
+    from types import SimpleNamespace
+    center = 182 * W + 526
+    st = GameState(source="api")
+    st.user.uid = "me"
+    st.main_city_index = center
+    st.resources.stamina = 10
+    areas = {center: _cell(owner="me", city=1001), center - 1: _cell(owner="", pawns=[50])}
+    act = FakeActions(areas=areas, armies=[{"index": center, "uid": "A",
+                                            "pawns": [{"hp": 500}], "state": None}])
+    prof = SimpleNamespace(occupy=occupy, army={"group": [], "presets": {}, "active": ""})
+    rule = OccupyCell(radius=1, predictor=BattlePredictor(), profile=prof,
+                      threats_source=lambda: {center - 2})
+    asked = []
+    rule._defensive_select = lambda *a, **k: asked.append(1)
+    rule.applies(st, act)
+    assert asked == []
 
 
 def test_border_defense_leaves_a_live_digs_group_alone():
@@ -203,7 +227,7 @@ def test_border_defense_leaves_a_live_digs_group_alone():
     my_army = [{"index": center, "uid": "A", "pawns": [{"hp": 500}, {"hp": 500}], "state": None}]
     act = FakeActions(areas=areas, armies=my_army)
     from types import SimpleNamespace
-    prof = SimpleNamespace(occupy={"max_loss": 100},
+    prof = SimpleNamespace(occupy={"max_loss": 100, "defend_border": True},
                            army={"group": ["A"], "presets": {}, "active": ""})
     rule = OccupyCell(radius=1, predictor=BattlePredictor(), profile=prof,
                       threats_source=lambda: {center - 2})

@@ -13,7 +13,7 @@ NEAR = SimpleNamespace(index=100 * W + 104)  # contested: 1 cell from the enemy
 
 
 def _rule(max_loss):
-    return OccupyCell(profile=SimpleNamespace(occupy={"max_loss": max_loss}))
+    return OccupyCell(profile=SimpleNamespace(occupy={"max_loss": max_loss, "defend_border": True}))
 
 
 def _plans_for(i):

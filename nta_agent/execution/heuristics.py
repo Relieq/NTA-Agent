@@ -1298,7 +1298,11 @@ class OccupyCell:
         mode = (self.profile.occupy.get("expansion") if self.profile else None) or "none"
         loot_on = (self.profile is not None
                    and (self.profile.occupy.get("loot") or {}).get("enabled", True))
-        enemy = set(self.threats_source() or ()) if self.threats_source else set()
+        # Border defense (claim a free cell an enemy touches, before anything else) is the
+        # player's switch, off by default (user 2026-12-21: it kept borrowing the farm group
+        # and no group strike ever assembled).
+        defend = bool(self.profile is not None and self.profile.occupy.get("defend_border", False))
+        enemy = set(self.threats_source() or ()) if (self.threats_source and defend) else set()
         # A live dig outranks border defense: its group is not borrowed for it (live
         # 2026-10-16: defense kept marching the 4 dig armies 20 cells away to the same cell
         # while the dig sat at 0/14 for 80 min — the territory looked frozen).

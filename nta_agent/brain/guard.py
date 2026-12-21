@@ -53,6 +53,8 @@ def sanitize_edits(edits: dict, profile, valid_army_uids, valid_build_ids=None, 
             occ["max_march_ms"] = int(_num(occ_in["max_march_ms"], 0, 10 ** 9, 0))
         if "expansion" in occ_in and str(occ_in["expansion"]) in _EXPANSION:
             occ["expansion"] = str(occ_in["expansion"])
+        if "defend_border" in occ_in:                        # the player's switch
+            occ["defend_border"] = bool(occ_in["defend_border"])
         if isinstance(occ_in.get("avoid_monsters"), list):   # guardians the player won't fight
             ids = []
             for x in occ_in["avoid_monsters"][:50]:
@@ -243,6 +245,7 @@ def _safe_lever_edits(lever, valid_army_uids, valid_build_ids) -> dict:
         clean["occupy"].pop("max_loss", None)   # the user's hard risk cap — never a lesson
         clean["occupy"].pop("expansion", None)  # the player's pattern — never a lesson
         clean["occupy"].pop("avoid_monsters", None)
+        clean["occupy"].pop("defend_border", None)
         if not clean["occupy"]:
             clean.pop("occupy")
     return clean

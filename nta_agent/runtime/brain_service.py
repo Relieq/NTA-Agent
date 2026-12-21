@@ -212,7 +212,7 @@ class BrainService:
                 else:
                     setattr(self.profile, f, getattr(disk, f))
             # the player's occupy levers (the brain never edits them)
-            for k in ("expansion", "max_loss", "avoid_monsters"):
+            for k in ("expansion", "max_loss", "avoid_monsters", "defend_border"):
                 if k in (disk.occupy or {}):
                     self.profile.occupy[k] = disk.occupy[k]
         except Exception:
@@ -272,6 +272,7 @@ class BrainService:
                 if isinstance(edits.get("occupy"), dict):
                     edits["occupy"].pop("max_loss", None)
                     edits["occupy"].pop("avoid_monsters", None)
+                    edits["occupy"].pop("defend_border", None)
                     want_expansion = edits["occupy"].pop("expansion", None)
             else:
                 want_expansion = None
