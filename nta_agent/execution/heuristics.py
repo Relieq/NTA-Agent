@@ -975,6 +975,33 @@ class OccupyCell:
                     return True
         return False
 
+    @staticmethod
+    def _from_launch(armies, target: int, actions):
+        """The armies as they will stand when the attack leg leaves: each group (armies on
+        one cell travel together) moved to its route's last stop. The forecast reads the
+        entry side from there."""
+        router = getattr(actions, "router", None)
+        if router is None or not hasattr(router, "launch_cell"):
+            return armies
+        speeds: dict[int, int] = {}
+        for a in armies:
+            i = int(a.get("index", 0) or 0)
+            sp = int(a.get("march_speed", 0) or 0) or 0
+            if sp:
+                speeds[i] = min(speeds.get(i, sp), sp)
+        launch: dict[int, int] = {}
+        out = []
+        for a in armies:
+            i = int(a.get("index", 0) or 0)
+            if i not in launch:
+                try:
+                    kw = {"speed": speeds[i]} if i in speeds else {}
+                    launch[i] = int(router.launch_cell(i, int(target), attack=True, **kw))
+                except Exception:
+                    launch[i] = i
+            out.append(a if launch[i] == i else {**a, "index": launch[i]})
+        return out
+
     def _dig_stage(self, cell: int, members, all_armies=None) -> int:
         """Where to gather the dig group: the owned 4-neighbour of ``cell`` nearest
         the members (they attack from there), else where most of them stand.
@@ -1207,7 +1234,8 @@ class OccupyCell:
                                             "state": 2, "pawns": c.defenders}],
                                  "hp": [c.hp[0], c.hp[1]]}
                     pred = sim.predict_armies(
-                        state, plan.armies, target_index=c.index, land_id=c.land_id,
+                        state, self._from_launch(plan.armies, c.index, actions),
+                        target_index=c.index, land_id=c.land_id,
                         distance=dist, enemy_army_conf=enemy)
                     pred.source = "sim"
                     return pred

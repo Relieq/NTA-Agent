@@ -633,3 +633,20 @@ def test_occupy_leaves_cells_guarded_by_an_avoided_monster():
     prof.occupy["avoid_monsters"] = []
     rule._cooldown = 0
     assert rule.applies(st, act) and (rule.act(act) or act.calls)
+
+
+def test_the_forecast_starts_each_group_from_its_attack_launch_cell():
+    from nta_agent.execution.heuristics import OccupyCell
+
+    class _Router:
+        def launch_cell(self, start, dest, attack=True, speed=None):
+            return {100: 150}.get(start, start)
+
+    class _Acts:
+        router = _Router()
+
+    armies = [{"uid": "a", "index": 100}, {"uid": "b", "index": 100}, {"uid": "c", "index": 7}]
+    out = OccupyCell._from_launch(armies, 200, _Acts())
+    assert [a["index"] for a in out] == [150, 150, 7]
+    assert armies[0]["index"] == 100            # the caller's dicts are left alone
+    assert OccupyCell._from_launch(armies, 200, object()) is armies

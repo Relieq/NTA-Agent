@@ -190,6 +190,22 @@ class Router:
         except Exception:
             return None
 
+    def launch_cell(self, start: int, dest: int, *, speed: int = DEFAULT_SPEED,
+                    attack: bool = True) -> int:
+        """The cell the last leg to ``dest`` will leave from: the route's last stop, else
+        ``start``. A battle's entry side depends on where the attackers come from, so a
+        forecast has to start from here (live 2026-12-21: forecast from the city 0 deaths,
+        attacked from the last stop 1 death, the record agrees with the latter)."""
+        start, dest = int(start), int(dest)
+        terrain = self._terrain()
+        if terrain is None or not terrain.main or start == dest:
+            return start
+        try:
+            stops, _secs = plan(start, dest, terrain, attack=attack, speed=speed)
+        except Exception:
+            return start
+        return int(stops[-1]) if stops else start
+
     def send(self, actions, armies, dest: int, *, attack: bool, same_speed: bool = False):
         """Route ``armies`` to ``dest``. Armies standing on different cells are routed
         separately (each group from its own cell). Returns the first reply."""
