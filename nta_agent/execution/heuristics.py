@@ -2141,8 +2141,10 @@ class ReviveInjured:
     on_event: object = None
     profile: object = None
     origin_source: object = None  # callable(pawn uid) -> the army uid the pawn died in (OriginBook)
+    missing_skip_s: float = 3600.0  # a pawn the server says is gone (500017): leave it this long
     _cooldown: int = 0
     _injured: object = None
+    _skip: dict = field(default_factory=dict)   # pawn uid -> retry-after (epoch s)
 
     def _enabled(self) -> bool:
         if self.profile is None:
@@ -2159,7 +2161,10 @@ class ReviveInjured:
         if state.resources.cereal < self.min_cereal:
             return False
         player = (state.raw or {}).get("player") or {}
-        self._injured = list(player.get("injuryPawns") or [])
+        import time as _time
+        now = _time.time()
+        self._injured = [p for p in (player.get("injuryPawns") or [])
+                         if self._skip.get(str(p.get("uid")), 0) <= now]
         return bool(self._injured)
 
     def act(self, actions: Actions) -> None:
@@ -2198,6 +2203,18 @@ class ReviveInjured:
                 # Expected until an army frees up — back off quietly, don't spam.
                 if any(c in str(e) for c in ("ecode.500054", "ecode.500037")):
                     self._cooldown = self.full_cooldown
+                    return
+                # 'pawn does not exist' for a pawn still listed as dead: it was the best pick
+                # every time, so it blocked every other revive (live 2026-12-21, once a
+                # minute). Set it aside and say which pawn it is.
+                if "ecode.500017" in str(e):
+                    import time as _time
+                    self._skip[str(pawn.get("uid"))] = _time.time() + self.missing_skip_s
+                    self._cooldown = 0
+                    if self.on_event:
+                        self.on_event("revive_skip", {
+                            "pawn": pawn.get("uid"), "id": pawn.get("id"), "lv": pawn.get("lv"),
+                            "dead_time": pawn.get("deadTime"), "into": army_name or army_uid})
                     return
                 raise
             self._injured = [p for p in self._injured
