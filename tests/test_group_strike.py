@@ -116,3 +116,21 @@ def test_a_taken_target_is_released_and_a_stale_one_is_given_up():
     r2._group_strike([SimpleNamespace(index=EASY, land_id=1)], _plans_for(armies), _predict,
                      Acts(armies), STATE, set())
     assert ev[0][0] == "group_strike_done"
+
+
+def test_a_cell_not_even_the_whole_group_takes_is_set_aside_for_the_next_ones():
+    ev = []
+    r = _rule(ev)
+    r.group_strike_top = 1
+    rich2 = RICH + 2
+    r._land_lv = lambda c: {RICH: 5, rich2: 3}.get(c.index, 1)
+    cands = _cands() + [SimpleNamespace(index=rich2, land_id=7)]
+    armies = [_army("g1", RICH - 1), _army("g2", RICH - 2), _army("g3", RICH - 3)]
+
+    def pred(plan):        # the lv5 land is too strong even for all three; the lv3 one is not
+        need = 9 if plan.target == RICH else (3 if plan.target == rich2 else 1)
+        return SimpleNamespace(win=len(plan.armies) >= need, loss_percent=0.0, pawn_survival=[])
+    r._dig_stage = lambda cell, members: cell - 1
+    assert r._group_strike(cands, _plans_for(armies), pred, Acts(armies), STATE, set()) is None
+    assert r._group_strike(cands, _plans_for(armies), pred, Acts(armies), STATE, set()) == "gather"
+    assert r._group_target[0] == rich2

@@ -898,6 +898,10 @@ class OccupyCell:
                         armies=[a.get("name") or a.get("uid") for a in members])
                     break
                 lost.append([int(c.index) % 600, int(c.index) // 600])
+                # not even the whole group: set it aside so the next sweep looks further down
+                # the list (live 2026-12-21: the two lv5 lands were re-checked every sweep and
+                # the twelve lv3 ones never)
+                self._group_skip[int(c.index)] = now + self.group_strike_cool_s
             if self._group_target is None:
                 # why nothing was picked — once per change or every 15 min (not every sweep)
                 lv = {}
