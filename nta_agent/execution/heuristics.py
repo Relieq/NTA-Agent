@@ -2332,6 +2332,18 @@ class Leveling:
         from nta_agent.execution.army_health import leveling_pawn_uids
         return leveling_pawn_uids(state)
 
+    def _step_cost(self, pawn) -> dict:
+        """Cereal + books for this pawn's next level ({} when unknown)."""
+        if getattr(self, "_rows", None) is None:
+            try:
+                from nta_agent.data.config import GameConfig
+                self._rows = GameConfig.load().table("pawnAttr")
+            except Exception:
+                self._rows = {}
+        from nta_agent.execution.buffer_plan import level_step
+        step = level_step(self._rows, int(pawn.get("id", 0) or 0), int(pawn.get("lv", 0) or 0))
+        return {"lương": step["cereal"], "sách": step["books"]} if step else {}
+
     def _trip_step(self, state, actions, trip, armies, target) -> bool:
         """Drive the active leveling trip: march its army home, queue its batch one pawn
         a check, end the trip when the queued pawns have gone up a level."""
@@ -2370,6 +2382,20 @@ class Leveling:
             self._pending = LevelAction(kind="home", index=here, level_uid=uid)
             return True
         p = todo[0]
+        need = self._step_cost(p)
+        short = [k for k, have in (("lương", state.resources.cereal),
+                                   ("sách", state.resources.exp_book))
+                 if need.get(k, 0) > have]
+        if short:                          # wait for it here (no refused call, no backoff)
+            key = (str(p.get("uid")), tuple(short))
+            if self.on_event and getattr(self, "_trip_wait_said", None) != key:
+                self._trip_wait_said = key
+                self.on_event("level_trip_wait", {
+                    "army": army.get("name") or uid, "short": short,
+                    "need": {k: need.get(k, 0) for k in short},
+                    "have": {"lương": state.resources.cereal,
+                             "sách": state.resources.exp_book}})
+            return False
         self._trip_lv = int(p.get("lv", 0) or 0)
         self._pending = LevelAction(kind="level", index=main, level_uid=uid,
                                     pawn_uid=str(p.get("uid")))

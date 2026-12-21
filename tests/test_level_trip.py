@@ -65,8 +65,16 @@ class TripActions(FakeActions):
 
 
 def _rule(trip, events):
-    return Leveling(profile=_prof(group=("A", "B"), target_lv=4), trip=trip,
-                    on_event=lambda k, d: events.append((k, d)))
+    r = Leveling(profile=_prof(group=("A", "B"), target_lv=4), trip=trip,
+                 on_event=lambda k, d: events.append((k, d)))
+    r._rows = ROWS
+    return r
+
+
+def _rich(cereal=10000):
+    st = _state()
+    st.resources.cereal = cereal
+    return st
 
 
 def test_trip_marches_home_then_queues_its_batch_then_ends():
@@ -78,21 +86,21 @@ def test_trip_marches_home_then_queues_its_batch_then_ends():
     a = _army("A", [("p2", 2), ("p3", 3), ("p4", 4)], index=AWAY)
     b = _army("B", [("q1", 1)])                    # home and under target, but not on the trip
     acts = TripActions([a, b])
-    assert rule.applies(_state(), acts) is True
+    assert rule.applies(_rich(), acts) is True
     rule.act(acts)
     assert acts.moves == [(["A"], MAIN)] and acts.calls == []
     a["index"] = MAIN                              # arrived
     for _ in range(2):
         rule._cooldown = 0
-        assert rule.applies(_state(), acts) is True
+        assert rule.applies(_rich(), acts) is True
         rule.act(acts)
     assert acts.calls == [("level", "A", "p2"), ("level", "A", "p3")]
     rule._cooldown = 0
-    assert rule.applies(_state(), acts) is False   # batch queued, still leveling
+    assert rule.applies(_rich(), acts) is False   # batch queued, still leveling
     assert trip.active() is not None
     a["pawns"][0]["lv"], a["pawns"][1]["lv"] = 3, 4
     rule._cooldown = 0
-    assert rule.applies(_state(), acts) is False
+    assert rule.applies(_rich(), acts) is False
     assert trip.active() is None
     assert events[-1][0] == "level_trip_done" and events[-1][1]["leveled"] == 2
 
@@ -105,5 +113,18 @@ def test_trip_ends_when_it_overstays():
     rule = _rule(trip, events)
     acts = TripActions([_army("A", [("p2", 2)], index=AWAY)])
     clock.t += 2 * 300 + 600 + 101
-    assert rule.applies(_state(), acts) is False
+    assert rule.applies(_rich(), acts) is False
     assert trip.active() is None and events[-1][1]["why"] == "quá giờ"
+
+
+def test_trip_waits_at_home_for_cereal_without_a_refused_call():
+    trip = LevelTrip()
+    trip.start("A", 1, 60, 600)
+    events = []
+    rule = _rule(trip, events)
+    acts = TripActions([_army("A", [("p3", 3)])])
+    assert rule.applies(_rich(cereal=50), acts) is False
+    assert acts.calls == [] and events[-1][0] == "level_trip_wait"
+    assert events[-1][1]["short"] == ["lương"] and events[-1][1]["need"]["lương"] == 100
+    rule._cooldown = 0
+    assert rule.applies(_rich(cereal=500), acts) is True
