@@ -165,3 +165,17 @@ def test_the_gathering_cell_leaves_room_for_the_whole_group():
     assert r._dig_stage(RICH, members, members + strangers) == east
     r._stage_block[east] = 1e18
     assert r._dig_stage(RICH, members, members) == west
+
+
+def test_the_group_strike_lock_survives_a_restart(tmp_path):
+    f = tmp_path / "group_strike.json"
+    r = _rule([])
+    r.group_state_path = f
+    r._group_target = (RICH, 123.0)
+    again = _rule([])
+    again.group_state_path = f
+    assert again._group_target == (RICH, 123.0)
+    again._group_target = None
+    third = _rule([])
+    third.group_state_path = f
+    assert third._group_target is None

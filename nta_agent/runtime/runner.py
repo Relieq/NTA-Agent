@@ -316,6 +316,10 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
             rule.dig_source = dig.next_target      # dig the planned path (after confirm)
             rule.dig_hard_sink = dig.report_hard
             rule.dig_live_source = dig.is_live     # reserve the group while waiting too
+            from pathlib import Path as _Path
+
+            from nta_agent import paths as _paths
+            rule.group_state_path = _Path(_paths.run_dir()) / "group_strike.json"
             if _buffers is not None:  # buffer leveling: never occupy with buffers / swappers
                 rule.away_source = _buffers.away_uids
                 rule.buffer_source = _buffers.buffer_uids
