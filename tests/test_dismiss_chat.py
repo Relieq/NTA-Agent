@@ -155,8 +155,10 @@ def test_the_autonomous_brain_loop_can_never_dismiss():
 def test_a_pawn_being_leveled_has_its_level_up_cancelled_then_is_dismissed(tmp_path):
     # live 2026-12-21: the two lv1 pawns to dismiss were in the level-up queue (500079)
     class Lving(Acts):
-        queue = [{"uid": "Q1", "index": 100, "auid": "A", "puid": "A0"}]
-        cancelled = []
+        def __init__(self, armies):
+            super().__init__(armies)
+            self.queue = [{"uid": "Q1", "index": 100, "auid": "A", "puid": "A0"}]
+            self.cancelled = []
 
         def _player(self):
             return {"pawnLevelingQueues": list(self.queue)}
