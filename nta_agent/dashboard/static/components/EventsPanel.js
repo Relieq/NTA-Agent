@@ -32,6 +32,7 @@ function line(e){
  if(e.kind==="level_trip"){ const d=e.detail||{};
    return `nâng cấp: ${d.army} về thành nâng ${d.pawns} lính (~${d.stay_min} phút, đường về ~${d.march_min} phút); các đội khác đánh tiếp`; }
  if(e.kind==="level_trip_wait"){ const d=e.detail||{};
+   if(d.ecode) return `nâng cấp: chuyến về nâng bị từ chối (ecode ${d.ecode})`;
    return `nâng cấp: ${d.army} ở thành chờ ${(d.short||[]).map(k=>`${k} (cần ${(d.need||{})[k]}, có ${(d.have||{})[k]})`).join(", ")}`; }
  if(e.kind==="level_trip_done"){ const d=e.detail||{};
    return `nâng cấp: ${d.army} xong chuyến (${d.leveled} lính, ${d.why}); quay lại nhóm`; }
