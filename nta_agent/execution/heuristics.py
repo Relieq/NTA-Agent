@@ -693,12 +693,17 @@ class OccupyCell:
                 and str(a.get("uid")) not in excluded]
 
     def _away_uids(self) -> set[str]:
+        """Armies away from the farm right now: stepping over to swap with a buffer, or
+        home on a leveling trip (the rest of the group carries on without them)."""
+        out: set[str] = set()
+        if self.level_trip is not None:
+            out |= self.level_trip.uids()
         if self.away_source is None:
-            return set()
+            return out
         try:
-            return {str(u) for u in (self.away_source() or ())}
+            return out | {str(u) for u in (self.away_source() or ())}
         except Exception:
-            return set()
+            return out
 
     def _dig_reserved(self) -> set[str]:
         """The dig group while a confirmed dig is on (active OR waiting) — farming
@@ -880,11 +885,13 @@ class OccupyCell:
         except Exception:
             all_armies = []
         members = self._group_members(all_armies, excluded)
-        if self._group_target is None and self.level_trip is not None:
-            if self.level_trip.active() is not None:
-                return None     # one army is home leveling: the others farm freely meanwhile
-            if self._start_level_trip(members, state, actions):
-                return None
+        # Between two strikes one army may go home to level (one trip at a time). The
+        # others carry on: ``members`` leaves out the army on a trip, so the group strike
+        # only locks what the armies at hand can take (user 2026-12-21).
+        if (self._group_target is None and self.level_trip is not None
+                and self.level_trip.active() is None
+                and self._start_level_trip(members, state, actions)):
+            return None
         if len(members) < 2:
             self._group_target = None
             return None
@@ -946,7 +953,8 @@ class OccupyCell:
 
     def _start_level_trip(self, members, state, actions) -> bool:
         """Between two group strikes: send the farm army with the most under-target
-        pawns home to level a batch, when the stay is worth the march (LevelTrip)."""
+        pawns home to level them (as many as the books allow), when the stay is worth
+        the march (LevelTrip)."""
         from nta_agent.execution.level_trip import leveling_target, march_home_s
         target, grp = leveling_target(self.profile)
         if not target:
@@ -1222,8 +1230,6 @@ class OccupyCell:
         cand_by_index = {c.index: c for c in cands}
         reserved: set[str] = set()  # filled after the dig step: only the dig uses its group
         off_limits = self._away_uids()  # buffers + armies away swapping: never occupy with them
-        if self.level_trip is not None:  # the army home on a leveling trip
-            off_limits |= self.level_trip.uids()
         if self.spare_reserved_source is not None:  # spares being gathered/sorted
             try:
                 off_limits |= {str(u) for u in (self.spare_reserved_source() or ())}

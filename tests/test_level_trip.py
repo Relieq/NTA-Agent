@@ -23,7 +23,10 @@ def test_batch_takes_lowest_first_within_books_and_time():
     pawns, _ = batch(a, 4, ROWS, books=1, max_session_s=3600)
     assert [p["uid"] for p in pawns] == ["p2"]             # books ran out
     pawns, _ = batch(a, 4, ROWS, books=10, max_session_s=1500)
-    assert [p["uid"] for p in pawns] == ["p2"]             # the stay is capped
+    assert [p["uid"] for p in pawns] == ["p2"]             # an optional cap
+    a6 = _army("H", [("h1", 5), ("h2", 5)])
+    pawns, secs = batch(a6, 6, ROWS, books=10, max_session_s=None)
+    assert len(pawns) == 2 and secs == 6000                # no cap by default: books decide
 
 
 def test_propose_skips_a_walk_longer_than_the_stay_is_worth():

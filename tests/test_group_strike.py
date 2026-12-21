@@ -218,15 +218,32 @@ def _lv_rule(ev, trip):
     return r
 
 
-def test_no_group_strike_while_an_army_is_home_leveling():
+def test_the_others_strike_while_one_army_is_home_leveling():
+    # user 2026-12-21: no pause — the armies at hand lock what they can take together
     ev = []
-    r = _lv_rule(ev, _Trip(active={"uid": "g1"}))
-    armies = [_army(u, RICH - 1) for u in GROUP]
+    r = _lv_rule(ev, _Trip(active={"uid": "g3"}))
+    r._dig_stage = lambda cell, members, *_: RICH - 1
+    armies = [_army("g1", RICH - 1), _army("g2", RICH - 2), _army("g3", 7)]
+
+    def two_win(plan):
+        return SimpleNamespace(win=len(plan.armies) >= (2 if plan.target == RICH else 1),
+                               loss_percent=0.0, pawn_survival=[])
+    out = r._group_strike(_cands(), _plans_for(armies), two_win, TripActs(armies),
+                          SimpleNamespace(raw={}, main_city_index=7,
+                                          resources=SimpleNamespace(exp_book=9)), {"g3"})
+    locks = [d for k, d in ev if k == "group_strike"]
+    assert locks and locks[0]["armies"] == ["g1", "g2"]
+    assert out == "gather" and [a["uid"] for a in r._rally[0]] == ["g2"]   # not g3
+
+
+def test_a_cell_only_the_full_group_takes_waits_for_the_army_on_its_trip():
+    ev = []
+    r = _lv_rule(ev, _Trip(active={"uid": "g3"}))
+    armies = [_army("g1", RICH - 1), _army("g2", RICH - 2), _army("g3", 7)]
     out = r._group_strike(_cands(), _plans_for(armies), _predict, TripActs(armies),
                           SimpleNamespace(raw={}, main_city_index=7,
-                                          resources=SimpleNamespace(exp_book=9)), set())
+                                          resources=SimpleNamespace(exp_book=9)), {"g3"})
     assert out is None and r._group_target is None
-    assert not [k for k, _ in ev if k == "group_strike"]
 
 
 def test_between_strikes_one_army_goes_home_to_level():
