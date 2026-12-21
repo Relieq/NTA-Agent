@@ -134,3 +134,24 @@ def test_500054_army_cap_backs_off_quietly():
     assert rule.applies(st, acts) is True
     rule.act(acts)                       # must NOT raise
     assert rule._cooldown == rule.full_cooldown
+
+
+def test_a_pawn_the_server_says_is_gone_is_set_aside_and_the_next_one_revived():
+    # 500017 'pawn does not exist' for the best pick blocked every other revive
+    st = _state([{"uid": "ghost", "id": 3101, "lv": 3}, {"uid": "d2", "id": 3101, "lv": 1}])
+    acts = FakeActions([{"uid": "A", "name": "Cứu Hộ", "index": MAIN, "pawns": [{}] * 3}])
+    real = acts.cure_injury_pawn
+
+    def gone(index, army_uid, army_name, pawn_uid):
+        if pawn_uid == "ghost":
+            raise RuntimeError("game/HD_CureInjuryPawn: ecode.500017")
+        return real(index, army_uid, army_name, pawn_uid)
+    acts.cure_injury_pawn = gone
+    ev = []
+    rule = ReviveInjured(on_event=lambda k, d: ev.append((k, d)))
+    rule.applies(st, acts)
+    rule.act(acts)                                   # no exception, says which pawn
+    assert ev[0][0] == "revive_skip" and ev[0][1]["pawn"] == "ghost"
+    assert rule.applies(st, acts) is True
+    rule.act(acts)
+    assert [c[3] for c in acts.cured] == ["d2"]
