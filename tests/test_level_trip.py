@@ -1,0 +1,106 @@
+"""Leveling trips: one farm army home to level a batch (user 2026-12-21)."""
+from nta_agent.execution.heuristics import Leveling
+from nta_agent.execution.level_trip import LevelTrip, batch
+from tests.test_leveling_rule import MAIN, FakeActions, _army, _prof, _state
+
+# pawnAttr rows: id*1000+lv -> cost "cereal|books", lv_time
+ROWS = {3101000 + lv: {"lv_cost": f"1,0,100|7,0,{1 if lv < 3 else 2}", "lv_time": 600 * lv}
+        for lv in range(1, 9)}
+AWAY = MAIN + 10
+
+
+class Clock:
+    t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_batch_takes_lowest_first_within_books_and_time():
+    a = _army("A", [("p3", 3), ("p2", 2), ("p9", 9)])
+    pawns, secs = batch(a, 4, ROWS, books=10, max_session_s=3600)
+    assert [p["uid"] for p in pawns] == ["p2", "p3"] and secs == 1200 + 1800
+    pawns, _ = batch(a, 4, ROWS, books=1, max_session_s=3600)
+    assert [p["uid"] for p in pawns] == ["p2"]             # books ran out
+    pawns, _ = batch(a, 4, ROWS, books=10, max_session_s=1500)
+    assert [p["uid"] for p in pawns] == ["p2"]             # the stay is capped
+
+
+def test_propose_skips_a_walk_longer_than_the_stay_is_worth():
+    trip = LevelTrip(ratio=3.0)
+    a = _army("A", [("x", 3)], index=AWAY)                 # 1800 s of leveling
+    assert trip.propose([a], 4, ROWS, 10, lambda _a: 700) is None
+    assert trip.propose([a], 4, ROWS, 10, lambda _a: 600)[0]["uid"] == "A"
+
+
+def test_propose_prefers_the_army_with_the_most_pawns_to_level():
+    trip = LevelTrip()
+    few = _army("F", [("a", 3)], index=AWAY)
+    many = _army("M", [("b", 2), ("c", 3)], index=AWAY)
+    busy = {**_army("B", [("d", 1), ("e", 1), ("f", 1)], index=AWAY), "state": 1}
+    got = trip.propose([few, many, busy], 4, ROWS, 10, lambda _a: 60)
+    assert got[0]["uid"] == "M" and len(got[1]) == 2
+
+
+def test_trip_survives_a_restart(tmp_path):
+    path = tmp_path / "level_trip.json"
+    LevelTrip(path=path).start("A", 2, 300, 1800)
+    again = LevelTrip(path=path)
+    assert again.uids() == {"A"} and again.active()["k"] == 2
+    again.finish()
+    assert LevelTrip(path=path).active() is None
+
+
+class TripActions(FakeActions):
+    def __init__(self, armies):
+        super().__init__(armies)
+        self.moves = []
+
+    def move_cell_army(self, armies, target, **kw):
+        self.moves.append(([a["uid"] for a in armies], target))
+        return {}
+
+
+def _rule(trip, events):
+    return Leveling(profile=_prof(group=("A", "B"), target_lv=4), trip=trip,
+                    on_event=lambda k, d: events.append((k, d)))
+
+
+def test_trip_marches_home_then_queues_its_batch_then_ends():
+    clock = Clock()
+    trip = LevelTrip(clock=clock)
+    trip.start("A", 2, 300, 1800)
+    events = []
+    rule = _rule(trip, events)
+    a = _army("A", [("p2", 2), ("p3", 3), ("p4", 4)], index=AWAY)
+    b = _army("B", [("q1", 1)])                    # home and under target, but not on the trip
+    acts = TripActions([a, b])
+    assert rule.applies(_state(), acts) is True
+    rule.act(acts)
+    assert acts.moves == [(["A"], MAIN)] and acts.calls == []
+    a["index"] = MAIN                              # arrived
+    for _ in range(2):
+        rule._cooldown = 0
+        assert rule.applies(_state(), acts) is True
+        rule.act(acts)
+    assert acts.calls == [("level", "A", "p2"), ("level", "A", "p3")]
+    rule._cooldown = 0
+    assert rule.applies(_state(), acts) is False   # batch queued, still leveling
+    assert trip.active() is not None
+    a["pawns"][0]["lv"], a["pawns"][1]["lv"] = 3, 4
+    rule._cooldown = 0
+    assert rule.applies(_state(), acts) is False
+    assert trip.active() is None
+    assert events[-1][0] == "level_trip_done" and events[-1][1]["leveled"] == 2
+
+
+def test_trip_ends_when_it_overstays():
+    clock = Clock()
+    trip = LevelTrip(clock=clock, slack_s=100)
+    trip.start("A", 1, 300, 600)
+    events = []
+    rule = _rule(trip, events)
+    acts = TripActions([_army("A", [("p2", 2)], index=AWAY)])
+    clock.t += 2 * 300 + 600 + 101
+    assert rule.applies(_state(), acts) is False
+    assert trip.active() is None and events[-1][1]["why"] == "quá giờ"

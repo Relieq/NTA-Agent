@@ -282,6 +282,11 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
             state["was"] = blocked
         return sink
 
+    from pathlib import Path as _LtPath
+
+    from nta_agent import paths as _lt_paths
+    from nta_agent.execution.level_trip import LevelTrip
+    _level_trip = LevelTrip(path=_LtPath(_lt_paths.run_dir()) / "level_trip.json")
     # Surface the occupy planner's reasoning (chosen army + predicted loss) to the log.
     for rule in _rules:
         # F2/brain: rules that back off on insufficient resources report it (res_depletion).
@@ -289,6 +294,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
             rule.ledger = ledger
         if getattr(rule, "name", "") == "leveling":
             rule.dig_live_source = dig.is_live  # the dig group isn't leveled mid-dig
+            rule.trip = _level_trip
         if getattr(rule, "name", "") == "spare_armies":
             from nta_agent.runtime.spare_predict import make_spare_predict
             rule.advice_path = cfg.spare_advice_path
@@ -320,6 +326,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
 
             from nta_agent import paths as _paths
             rule.group_state_path = _Path(_paths.run_dir()) / "group_strike.json"
+            rule.level_trip = _level_trip
             if _buffers is not None:  # buffer leveling: never occupy with buffers / swappers
                 rule.away_source = _buffers.away_uids
                 rule.buffer_source = _buffers.buffer_uids
@@ -410,6 +417,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     claims = ArmyClaims()
     claims.register("pawn_moves", _held_uids)
     claims.register("dig", _dig_group_uids)
+    claims.register("level_trip", _level_trip.uids)
     if _composer is not None:
         claims.register("composer", lambda: set(getattr(_composer, "locked_uids", set())))
     if _buffers is not None:

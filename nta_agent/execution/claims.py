@@ -14,7 +14,7 @@ logistics/direct leveling.
 """
 from __future__ import annotations
 
-ORDER = ("pawn_moves", "dig", "composer", "buffers", "spares", "heal", "occupy", "logistics")
+ORDER = ("pawn_moves", "dig", "level_trip", "composer", "buffers", "spares", "heal", "occupy", "logistics")
 
 
 class ArmyClaims:
