@@ -17,8 +17,10 @@ a city/fort cell (the old bridge treated 6 cells around every fort as a zone: 61
 
 A route has at most three meaningful stops (user 2026-12-20): an ENTRY into the main
 city's zone near the start, a HUB (main city / fort) when the x3 pays, and an EXIT from
-the zone near the target. Hopping between ordinary zone cells is never used — the
-formula rewards it slightly, but it is not a real tactic. Each stop costs one agent
+the zone near the target. Entry and exit are cells ON THE EDGE of the zone (ring 6), and
+only when the start / target lies outside it: an army stops in the city, at a fort or on
+the edge, never halfway (user 2026-12-21: armies were seen parked between the city and
+the edge — the formula rewards hopping inside the zone, but it is not a real tactic). Each stop costs one agent
 tick (the time to notice the arrival and send the next leg).
 """
 from __future__ import annotations
@@ -31,7 +33,7 @@ RING = max(RING_MUL)
 CITY_MUL = 3.0                                                # UP_MARCH_SPEED_MUL
 DEFAULT_SPEED = 62        # march_speed of the current armies (live 2026-12-20)
 STOP_COST_S = 5.0         # median agent tick (live 2026-12-20: 5.2 s)
-NEAR = 12                 # entry/exit candidates: the zone cells nearest the start/target
+NEAR = 12                 # entry/exit candidates: the edge cells nearest the start/target
 
 
 def _xy(i: int) -> tuple[int, int]:
@@ -90,10 +92,12 @@ def plan(start: int, dest: int, terrain: Terrain, *, attack: bool,
         return [], 0.0
     t = terrain
     hubs = [h for h in ([t.main] if t.main else []) + sorted(t.forts) if h != start]
-    zone = [c for c in t.owned if t.ring(c) <= RING and not t.is_hub(c)]
+    edge = [c for c in t.owned if t.ring(c) == RING and not t.is_hub(c)]
 
     def nearest(cell):
-        return sorted(zone, key=lambda c: (t.dist(c, cell), c))[:NEAR]
+        if t.ring(cell) <= RING:        # already inside the zone: no entry / exit
+            return []
+        return sorted(edge, key=lambda c: (t.dist(c, cell), c))[:NEAR]
 
     entries = [c for c in nearest(start) if c not in (start, dest)] + hubs
     exits = [c for c in nearest(dest) if c not in (start, dest)] + hubs
