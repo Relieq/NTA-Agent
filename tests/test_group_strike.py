@@ -60,7 +60,7 @@ def test_a_scattered_group_is_gathered_next_to_the_rich_cell():
     ev = []
     r = _rule(ev)
     armies = [_army("g1", RICH - 1), _army("g2", RICH - 2), _army("g3", RICH - 3)]
-    r._dig_stage = lambda cell, members: RICH - 1
+    r._dig_stage = lambda cell, members, *_: RICH - 1
     out = r._group_strike(_cands(), _plans_for(armies), _predict, Acts(armies), STATE, set())
     assert out == "gather"
     assert [k for k, _ in ev][:2] == ["group_strike", "dig_gather"]
@@ -130,7 +130,7 @@ def test_a_cell_not_even_the_whole_group_takes_is_set_aside_for_the_next_ones():
     def pred(plan):        # the lv5 land is too strong even for all three; the lv3 one is not
         need = 9 if plan.target == RICH else (3 if plan.target == rich2 else 1)
         return SimpleNamespace(win=len(plan.armies) >= need, loss_percent=0.0, pawn_survival=[])
-    r._dig_stage = lambda cell, members: cell - 1
+    r._dig_stage = lambda cell, members, *_: cell - 1
     assert r._group_strike(cands, _plans_for(armies), pred, Acts(armies), STATE, set()) is None
     assert r._group_strike(cands, _plans_for(armies), pred, Acts(armies), STATE, set()) == "gather"
     assert r._group_target[0] == rich2
@@ -151,3 +151,17 @@ def test_the_whole_group_is_judged_with_the_order_the_attack_will_use():
     finally:
         os_.colocated_orders = orig
     assert got == ["tank_first"]
+
+
+def test_the_gathering_cell_leaves_room_for_the_whole_group():
+    # a cell holds 5 armies: a stage other armies already fill is skipped, and one the
+    # server just refused (500081) is not tried again at once
+    ev = []
+    r = _rule(ev)
+    west, east = RICH - 1, RICH + 1
+    r.territory_source = lambda: ({west, east}, [])
+    members = [_army(u, RICH - 3) for u in GROUP]
+    strangers = [_army(f"x{k}", west) for k in range(3)]
+    assert r._dig_stage(RICH, members, members + strangers) == east
+    r._stage_block[east] = 1e18
+    assert r._dig_stage(RICH, members, members) == west

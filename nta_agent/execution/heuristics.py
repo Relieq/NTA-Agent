@@ -422,6 +422,7 @@ class OccupyCell:
     group_strike_patience_s: float = 2700.0   # locked this long without attacking -> let go
     group_strike_cool_s: float = 1800.0       # a cell the whole group can't take is left this long
     _group_target: object = None       # (cell, locked_at)
+    _stage_block: dict = field(default_factory=dict)  # gather cell -> retry-after (it was full)
     _group_skip: dict = field(default_factory=dict)  # cell -> retry-after (hard / gave up)
     _group_eval: dict = field(default_factory=dict)  # (cell, roster) -> (verdict, at)
     ally_frontier_max: int = 40    # cells touching ally land probed per sweep (one request each)
@@ -747,7 +748,7 @@ class OccupyCell:
                 return None  # part of the group is busy: wait for it
             spots = {int(a.get("index", 0) or 0) for a in members}
             if len(spots) > 1:
-                stage = self._dig_stage(cell, members)
+                stage = self._dig_stage(cell, members, all_armies)
                 away = [a for a in members if int(a.get("index", 0) or 0) != stage]
                 self._rally = (away, stage, cell)
                 self._pending = None
@@ -974,9 +975,16 @@ class OccupyCell:
                     return True
         return False
 
-    def _dig_stage(self, cell: int, members) -> int:
+    def _dig_stage(self, cell: int, members, all_armies=None) -> int:
         """Where to gather the dig group: the owned 4-neighbour of ``cell`` nearest
-        the members (they attack from there), else where most of them stand."""
+        the members (they attack from there), else where most of them stand.
+
+        A cell holds at most 5 armies, those on their way there included (engine
+        isAreaFullArmyAndAddTimesByMove -> 500081). A neighbour other armies already
+        fill, or one the server just refused, is not a gathering place (live
+        2026-12-21: a farm army marched onto the stage and the last two of the group
+        were refused 12 minutes in a row)."""
+        import time as _time
         owned = set()
         if self.territory_source is not None:
             try:
@@ -987,8 +995,18 @@ class OccupyCell:
         nbrs = [ny * 600 + nx for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))
                 if 0 <= nx < 600 and 0 <= ny < 600 and ny * 600 + nx in owned]
         idxs = [int(a.get("index", 0) or 0) for a in members]
-        if nbrs:
-            return min(nbrs, key=lambda n: (sum(self._dist(i, n) for i in idxs), n))
+        now = _time.time()
+        mine = {str(a.get("uid")) for a in members}
+        others: dict[int, int] = {}
+        for a in all_armies or []:
+            if str(a.get("uid")) not in mine:
+                i = int(a.get("index", 0) or 0)
+                others[i] = others.get(i, 0) + 1
+        open_ = [n for n in nbrs if self._stage_block.get(n, 0) <= now]
+        roomy = [n for n in open_ if others.get(n, 0) + len(members) <= 5]
+        pick = roomy or open_ or nbrs
+        if pick:
+            return min(pick, key=lambda n: (sum(self._dist(i, n) for i in idxs), n))
         from collections import Counter
         return Counter(idxs).most_common(1)[0][0]
 
@@ -1485,8 +1503,12 @@ class OccupyCell:
                     actions.move_cell_army(move, city)
                 except Exception as e:
                     self._cooldown = self.fail_cooldown
+                    ec = str(e).split("ecode.")[-1][:6] if "ecode." in str(e) else ""
+                    if ec in ("500081", "500037"):   # that cell is full: gather elsewhere
+                        import time as _time
+                        self._stage_block[int(city)] = _time.time() + 600
                     if self.on_event:  # a silent failure left a dig gather looping
-                        ecode = str(e).split("ecode.")[-1][:6] if "ecode." in str(e) else ""
+                        ecode = ec
                         self.on_event("rally_error", {
                             "ecode": ecode, "msg": str(e)[:160], "to": city,
                             "to_xy": [city % 600, city // 600],
