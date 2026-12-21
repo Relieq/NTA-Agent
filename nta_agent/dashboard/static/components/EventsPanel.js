@@ -30,9 +30,9 @@ function line(e){
  if(e.kind==="group_strike"){ const d=e.detail||{};
   return `hội quân: ô (${(d.xy||[]).join(",")}) cấp ${d.lv} chỉ cả nhóm mới đánh sạch — gom ${(d.armies||[]).join(", ")} lại đánh chung`; }
  if(e.kind==="level_trip"){ const d=e.detail||{};
-   return `nâng cấp: ${d.army} về thành nâng ${d.pawns} lính (~${d.stay_min} phút, đường về ~${d.march_min} phút); tạm dừng hội quân cả nhóm`; }
+   return `nâng cấp: ${d.army} về thành nâng ${d.pawns} lính (~${d.stay_min} phút, đường về ~${d.march_min} phút); các đội khác đánh tiếp`; }
  if(e.kind==="level_trip_done"){ const d=e.detail||{};
-   return `nâng cấp: ${d.army} xong chuyến (${d.leveled} lính, ${d.why}); hội quân cả nhóm chạy lại`; }
+   return `nâng cấp: ${d.army} xong chuyến (${d.leveled} lính, ${d.why}); quay lại nhóm`; }
  if(e.kind==="group_strike_done") return `hội quân: ô (${((e.detail||{}).xy||[]).join(",")}) xong`;
  if(e.kind==="group_strike_drop") return `hội quân: thôi ô (${((e.detail||{}).xy||[]).join(",")}) — ${(e.detail||{}).why||""}`;
  if(e.kind==="group_strike_attack"){ const d=e.detail||{};

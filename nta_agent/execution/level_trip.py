@@ -6,10 +6,11 @@ leveling (an army must stand idle at the city) never ran. Leveling uses exp book
 can't move. So:
 
 - one army at a time goes home (the one with the most under-target pawns: the longest
-  useful stay), only when its batch takes at least ``ratio`` x the march home — never a
-  long walk to level one pawn;
-- while it is away the group strike pauses (it needs the whole group) and the other
-  armies farm freely (any combination, solo included);
+  useful stay) and levels as many of them as the books allow, only when that takes at
+  least ``ratio`` x the march home — never a long walk to level one pawn. No cap on the
+  stay: one level 5->6 alone takes 27-61 min (user 2026-12-21);
+- while it is away the others carry on: the group strike runs with the armies at hand,
+  free gathering and solo attacks as always;
 - when its pawns are done the trip ends and the army rejoins.
 
 State lives on disk so a restart keeps the trip.
@@ -38,7 +39,8 @@ def batch(army, target_lv, rows, books, max_session_s) -> tuple[list, float]:
         step = level_step(rows, int(p.get("id", 0) or 0), int(p.get("lv", 0) or 0))
         if step is None or not step["time_s"]:
             continue
-        if step["books"] > left or secs + step["time_s"] > max_session_s:
+        if step["books"] > left or (max_session_s is not None
+                                    and secs + step["time_s"] > max_session_s):
             break
         picked.append(p)
         secs += step["time_s"]
@@ -50,7 +52,7 @@ def batch(army, target_lv, rows, books, max_session_s) -> tuple[list, float]:
 class LevelTrip:
     path: object = None            # json file (None = memory only, tests)
     ratio: float = 3.0             # the stay must be >= ratio x the march home
-    max_session_s: float = 3600.0  # the group strike pauses meanwhile: keep a stay short
+    max_session_s: object = None   # optional cap on a stay (None = the books decide)
     slack_s: float = 1800.0        # a trip older than march + stay + this ends anyway
     clock: object = None
     _state: object = None
