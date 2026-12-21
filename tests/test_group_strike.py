@@ -179,3 +179,65 @@ def test_the_group_strike_lock_survives_a_restart(tmp_path):
     third = _rule([])
     third.group_state_path = f
     assert third._group_target is None
+
+
+class _Trip:
+    def __init__(self, active=None, prop=None):
+        self._active, self.prop, self.started = active, prop, None
+
+    def active(self):
+        return self._active
+
+    def uids(self):
+        return {self._active["uid"]} if self._active else set()
+
+    def propose(self, members, target, rows, books, travel_s):
+        self.seen = [a["uid"] for a in members]
+        return self.prop
+
+    def start(self, uid, k, march, stay):
+        self.started = (uid, k)
+        self._active = {"uid": uid}
+
+
+class TripActs(Acts):
+    moves: list
+
+    def main_city_index(self):
+        return 7
+
+    def move_cell_army(self, armies, target, **kw):
+        self.moves = [([a["uid"] for a in armies], target)]
+
+
+def _lv_rule(ev, trip):
+    r = _rule(ev)
+    r.profile.leveling = {"enabled": True, "target_lv": 4}
+    r.level_trip = trip
+    r.config = False
+    return r
+
+
+def test_no_group_strike_while_an_army_is_home_leveling():
+    ev = []
+    r = _lv_rule(ev, _Trip(active={"uid": "g1"}))
+    armies = [_army(u, RICH - 1) for u in GROUP]
+    out = r._group_strike(_cands(), _plans_for(armies), _predict, TripActs(armies),
+                          SimpleNamespace(raw={}, main_city_index=7,
+                                          resources=SimpleNamespace(exp_book=9)), set())
+    assert out is None and r._group_target is None
+    assert not [k for k, _ in ev if k == "group_strike"]
+
+
+def test_between_strikes_one_army_goes_home_to_level():
+    ev = []
+    armies = [_army(u, RICH - 1) for u in GROUP]
+    trip = _Trip(prop=(armies[1], [{"uid": "x"}, {"uid": "y"}], 1800.0, 300.0))
+    r = _lv_rule(ev, trip)
+    acts = TripActs(armies)
+    out = r._group_strike(_cands(), _plans_for(armies), _predict, acts,
+                          SimpleNamespace(raw={}, main_city_index=7,
+                                          resources=SimpleNamespace(exp_book=9)), set())
+    assert out is None and r._group_target is None
+    assert trip.started == ("g2", 2) and acts.moves == [(["g2"], 7)]
+    assert ev[-1][0] == "level_trip" and ev[-1][1]["pawns"] == 2

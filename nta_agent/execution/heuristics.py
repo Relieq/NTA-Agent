@@ -424,6 +424,7 @@ class OccupyCell:
     group_strike_cool_s: float = 1800.0       # a cell the whole group can't take is left this long
     group_state_path: object = None    # file keeping the group-strike lock across restarts
     _group_target_v: object = None     # (cell, locked_at)
+    level_trip: object = None          # LevelTrip: while one army levels at home, no strike
     _group_loaded: bool = False
     _stage_block: dict = field(default_factory=dict)  # gather cell -> retry-after (it was full)
     _group_skip: dict = field(default_factory=dict)  # cell -> retry-after (hard / gave up)
@@ -879,6 +880,11 @@ class OccupyCell:
         except Exception:
             all_armies = []
         members = self._group_members(all_armies, excluded)
+        if self._group_target is None and self.level_trip is not None:
+            if self.level_trip.active() is not None:
+                return None     # one army is home leveling: the others farm freely meanwhile
+            if self._start_level_trip(members, state, actions):
+                return None
         if len(members) < 2:
             self._group_target = None
             return None
@@ -937,6 +943,37 @@ class OccupyCell:
             say("group_strike_drop", cell, why="cả nhóm vẫn không đánh sạch được")
             return None
         return "wait" if res is None else res
+
+    def _start_level_trip(self, members, state, actions) -> bool:
+        """Between two group strikes: send the farm army with the most under-target
+        pawns home to level a batch, when the stay is worth the march (LevelTrip)."""
+        from nta_agent.execution.level_trip import leveling_target, march_home_s
+        target, grp = leveling_target(self.profile)
+        if not target:
+            return False
+        cfg = self._config()
+        try:
+            rows = cfg.table("pawnAttr") if cfg else {}
+        except Exception:
+            rows = {}
+        main = actions.main_city_index()
+        cand = [a for a in members if str(a.get("uid")) in grp]
+        prop = self.level_trip.propose(cand, target, rows, state.resources.exp_book,
+                                       lambda a: march_home_s(actions, a, main))
+        if prop is None:
+            return False
+        army, pawns, stay, march = prop
+        self.level_trip.start(army["uid"], len(pawns), march, stay)
+        try:
+            actions.move_cell_army([{"uid": str(army["uid"]),
+                                     "index": int(army.get("index", 0) or 0)}], main)
+        except Exception:
+            pass                        # the leveling rule sends it again
+        if self.on_event:
+            self.on_event("level_trip", {"army": army.get("name") or army["uid"],
+                                         "pawns": len(pawns), "stay_min": round(stay / 60, 1),
+                                         "march_min": round(march / 60, 1)})
+        return True
 
     def dig_heal_wanted(self, ttl: float = 300.0) -> bool:
         """True while the dig has said its group can't take the next cell until it heals.
@@ -1185,6 +1222,8 @@ class OccupyCell:
         cand_by_index = {c.index: c for c in cands}
         reserved: set[str] = set()  # filled after the dig step: only the dig uses its group
         off_limits = self._away_uids()  # buffers + armies away swapping: never occupy with them
+        if self.level_trip is not None:  # the army home on a leveling trip
+            off_limits |= self.level_trip.uids()
         if self.spare_reserved_source is not None:  # spares being gathered/sorted
             try:
                 off_limits |= {str(u) for u in (self.spare_reserved_source() or ())}
@@ -2276,12 +2315,59 @@ class Leveling:
     excluded_source: object = None  # callable -> uids a higher-priority owner holds (ArmyClaims)
     on_event: object = None
     profile: object = None
+    trip: object = None             # LevelTrip: one farm army home to level a batch
     _cooldown: int = 0
     _pending: object = None
+    _trip_lv: int = 0
 
     def _queue_uids(self, state) -> set:
         from nta_agent.execution.army_health import leveling_pawn_uids
         return leveling_pawn_uids(state)
+
+    def _trip_step(self, state, actions, trip, armies, target) -> bool:
+        """Drive the active leveling trip: march its army home, queue its batch one pawn
+        a check, end the trip when the queued pawns have gone up a level."""
+        from nta_agent.execution.army_health import is_idle
+        from nta_agent.execution.level_trip import _under
+        from nta_agent.execution.leveling import LevelAction
+        uid = str(trip["uid"])
+        army = next((a for a in armies if str(a.get("uid")) == uid), None)
+
+        def end(why):
+            self.trip.finish()
+            if self.on_event:
+                self.on_event("level_trip_done", {
+                    "army": (army or {}).get("name") or uid, "why": why,
+                    "leveled": len(trip.get("queued") or {})})
+            return False
+        if army is None:
+            return end("đội không còn")
+        if self.trip.expired():
+            return end("quá giờ")
+        queued = trip.get("queued") or {}
+        lv_now = {str(p.get("uid")): int(p.get("lv", 0) or 0) for p in army.get("pawns") or []}
+        finished = all(lv_now.get(u, 10 ** 6) > lv for u, lv in queued.items())
+        q = self._queue_uids(state)
+        todo = []
+        if len(queued) < int(trip["k"]) and state.resources.exp_book > 0:
+            todo = [p for p in _under(army, target)
+                    if str(p.get("uid")) not in q and str(p.get("uid")) not in queued]
+        if not todo and (not queued or finished):
+            return end("xong" if queued else "không còn gì để nâng")
+        if not todo or not is_idle(army):
+            return False                   # leveling / marching: wait
+        main = actions.main_city_index()
+        here = int(army.get("index", 0) or 0)
+        if here != main:
+            self._pending = LevelAction(kind="home", index=here, level_uid=uid)
+            return True
+        p = todo[0]
+        self._trip_lv = int(p.get("lv", 0) or 0)
+        self._pending = LevelAction(kind="level", index=main, level_uid=uid,
+                                    pawn_uid=str(p.get("uid")))
+        if self.on_event:
+            self.on_event("leveling", {"kind": "level", "pawn": str(p.get("uid")), "trip": True})
+        return True
 
     def applies(self, state: GameState, actions: Actions) -> bool:
         cfg = getattr(self.profile, "leveling", None) or {}
@@ -2303,6 +2389,9 @@ class Leveling:
         group = {str(u) for u in direct["armies"]}
         armies = actions.get_player_armys()
         self._cooldown = self.check_every
+        trip = self.trip.active() if self.trip is not None else None
+        if trip is not None:   # one army is home for a batch: only it levels now
+            return self._trip_step(state, actions, trip, armies, target)
         excl = _held_elsewhere(self.excluded_source)
         farm_armies = [a for a in armies if str(a.get("uid")) in group
                        and str(a.get("uid")) not in excl]
@@ -2356,9 +2445,22 @@ class Leveling:
         self._pending = None
         if a is None:
             return
+        in_trip = (self.trip is not None and self.trip.active() is not None
+                   and str(self.trip.active()["uid"]) == str(a.level_uid))
         try:
+            if a.kind == "home":
+                actions.move_cell_army([{"uid": a.level_uid, "index": a.index}],
+                                       actions.main_city_index())
+                return
             if a.kind == "level":
-                actions.pawn_lving(a.index, a.level_uid, a.pawn_uid)
+                try:
+                    actions.pawn_lving(a.index, a.level_uid, a.pawn_uid)
+                except Exception as e:
+                    if in_trip and "500079" in str(e):   # already queued: count it
+                        self.trip.note_queued(a.pawn_uid, self._trip_lv)
+                    raise
+                if in_trip:
+                    self.trip.note_queued(a.pawn_uid, self._trip_lv)
             elif a.kind == "swap":
                 actions.exchange_pawn_army(a.index, a.farm_uid, a.low_uid, a.ready_uid,
                                            army_uid2=a.level_uid)
