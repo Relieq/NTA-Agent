@@ -882,11 +882,12 @@ class OccupyCell:
             from nta_agent.execution.expansion import land_value
             rich.sort(key=lambda c: (-(land_value(cfg, c.land_id) if cfg else 0),
                                      self._city_dist(c.index)))
-            checked = 0
+            checked, part_ok, lost = 0, 0, []
             for c in rich:
                 part = best_plan([c], plans_for, predict, distance=self._plan_dist)
                 if part is not None and part.prediction.win \
                         and part.prediction.loss_percent <= max_loss:
+                    part_ok += 1
                     continue                   # a part of the group can: plain expansion takes it
                 if checked >= self.group_strike_top:
                     break
@@ -896,7 +897,20 @@ class OccupyCell:
                     say("group_strike", int(c.index), lv=self._land_lv(c),
                         armies=[a.get("name") or a.get("uid") for a in members])
                     break
+                lost.append([int(c.index) % 600, int(c.index) // 600])
             if self._group_target is None:
+                # why nothing was picked — once per change or every 15 min (not every sweep)
+                lv = {}
+                for c in cands:
+                    k = self._land_lv(c)
+                    lv[k] = lv.get(k, 0) + 1
+                info = {"cands": len(cands), "by_lv": {str(k): v for k, v in sorted(lv.items())},
+                        "rich": len(rich), "part_ok": part_ok, "whole_lost_xy": lost,
+                        "members": len(members)}
+                last = getattr(self, "_group_scan_last", (None, 0.0))
+                if self.on_event and (info != last[0] or now - last[1] > 900):
+                    self._group_scan_last = (info, now)
+                    self.on_event("group_strike_scan", info)
                 return None
         cell = self._group_target[0]
         hard = []
