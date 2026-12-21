@@ -111,30 +111,36 @@ class SimBattlePredictor:
         raise SimUnavailable("SimBattlePredictor.predict() needs target context; use predict_target()")
 
 
-_LOG_KEEP = 400
+_LOG_KEEP_S = 12 * 3600
 
 
 def _log_input(inp: dict, res: dict) -> None:
-    """Keep the last few hundred forecast inputs (and verdicts) on disk, so a real battle
-    record can be compared with exactly what the forecast was given (2026-12-21: every
-    loss to 4109 was forecast clean, while the same engine fed the record's own inputs
-    forecasts the deaths). Best-effort: never raises."""
+    """Keep the latest forecast input (and verdict) per target cell and army roster for
+    12 h, so a real battle record can be compared with exactly what the forecast was
+    given (2026-12-21: every loss to 4109 was forecast clean, while the same engine fed
+    the record's own inputs forecasts the deaths). Best-effort: never raises."""
     import os
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return                        # never write into the real run folder from tests
     try:
+        import hashlib
         import json
         import time
 
         from nta_agent import paths
-        path = Path(paths.run_dir()) / "sim_inputs.jsonl"
-        line = json.dumps({"ts": time.time(), "input": inp,
-                           "result": {k: res.get(k) for k in ("isWin", "lossPercent", "lossLv")}},
-                          ensure_ascii=False, default=str)
-        with path.open("a", encoding="utf-8") as f:
-            f.write(line + "\n")
-        if path.stat().st_size > 8_000_000:
-            lines = path.read_text(encoding="utf-8").splitlines()[-_LOG_KEEP:]
-            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        folder = Path(paths.run_dir()) / "sim_inputs"
+        folder.mkdir(parents=True, exist_ok=True)
+        roster = ",".join(str(a.get("uid")) for a in inp.get("armies") or [])
+        key = hashlib.sha1(roster.encode()).hexdigest()[:10]
+        name = f"{inp.get('targetCellIndex')}_{key}.json"
+        now = time.time()
+        (folder / name).write_text(json.dumps(
+            {"ts": now, "input": inp,
+             "result": {k: res.get(k) for k in ("isWin", "lossPercent", "lossLv")}},
+            ensure_ascii=False, default=str), encoding="utf-8")
+        if int(now) % 50 == 0:        # now and then: drop what is older than 12 h
+            for f in folder.glob("*.json"):
+                if now - f.stat().st_mtime > _LOG_KEEP_S:
+                    f.unlink(missing_ok=True)
     except Exception:
         pass
