@@ -28,7 +28,19 @@ def test_every_mover_gets_exactly_the_armies_of_higher_owners():
     assert {"buf", "spare"} <= rules["heal_routing"].locked_source()
     # logistics used to ignore the dig group and spares being sorted
     assert {"dig", "spare", "buf", "strike", "chat"} <= rules["logistics"].locked_source()
-    assert {"chat", "dig", "strike", "buf", "spare"} <= rules["leveling"].excluded_source()
+    # the dig/strike group is NOT held from leveling: it levels whenever it is idle at the
+    # city (a confirmed dig still stops it through the rule's own dig_live_source)
+    assert {"chat", "strike", "buf", "spare"} <= rules["leveling"].excluded_source()
+    assert "dig" not in rules["leveling"].excluded_source()
+
+
+def test_leveling_still_skips_a_dig_army_another_owner_also_holds():
+    c = ArmyClaims()
+    c.register("pawn_moves", lambda: {"a"})
+    c.register("dig", lambda: {"a", "b"})
+    rules = _rules()
+    wire_claims(rules.values(), c)
+    assert rules["leveling"].excluded_source() == {"a"}
 
 
 def test_occupy_and_recruit_keep_their_own_wiring():

@@ -40,6 +40,15 @@ def wire_claims(rules, claims: ArmyClaims, composer=None) -> None:
                     return blocked
                 return blocked - (claims.held_by("dig") - claims.held_by("pawn_moves"))
             rule.locked_source = _heal_locked
+        if getattr(rule, "name", "") == "leveling":
+            # the farm group is held by "dig" for hours during group strikes (one strike after
+            # another): leveling never saw it. It may still level a member that happens to be
+            # idle at the city; a CONFIRMED dig keeps blocking it via dig_live_source.
+            def _level_excluded():
+                return claims.blocked_for("logistics") - (
+                    claims.held_by("dig") - claims.held_by("pawn_moves")
+                    - claims.held_by("composer"))
+            rule.excluded_source = _level_excluded
         if getattr(rule, "name", "") == "buffer_leveling":
             # armies ONLY a dig holds stay swap targets while idle at the city (the dig lasts
             # hours; chat / composer holds always win)
