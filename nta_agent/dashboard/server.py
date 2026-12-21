@@ -644,6 +644,8 @@ def read_profile_view(cfg) -> dict:
             "notes": profile.notes,
             "build": profile.build,
             "leveling": getattr(profile, "leveling", {}),
+            # the player's occupy switches the dashboard shows (Giữ biên)
+            "occupy": {"defend_border": bool((profile.occupy or {}).get("defend_border", False))},
             "names": {str(k): v for k, v in names.items()},
             "catalogue": catalogue}
 
