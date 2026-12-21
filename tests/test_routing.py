@@ -266,3 +266,21 @@ def test_a_new_order_for_one_army_leaves_the_others_on_their_route():
     r.send(acts, [{"uid": "A", "index": a}, {"uid": "B", "index": a}], b, attack=True)
     r.send(acts, [{"uid": "A", "index": a}], i(50, 50), attack=False)
     assert [rt.uids for rt in r.routes if rt.dest == b] == [["B"]]
+
+
+@pytest.mark.parametrize("start,dest", [
+    (MAIN, i(110, 103)),          # from the city out past the edge
+    (i(105, 100), MAIN),          # home from inside the zone
+    (i(104, 102), i(112, 96)),    # from inside the zone out
+    (i(112, 104), i(88, 98)),     # across the zone, both ends outside
+])
+def test_stops_are_only_the_city_a_fort_or_the_zone_edge(start, dest):
+    # user 2026-12-21: armies were seen parked between the city and the edge
+    stops, _ = plan(start, dest, T, attack=False, speed=S)
+    for s in stops:
+        assert T.is_hub(s) or T.ring(s) == 6, (s % W, s // W, T.ring(s))
+
+
+def test_inside_the_zone_there_is_no_entry_stop():
+    stops, _ = plan(i(105, 100), MAIN, T, attack=False, speed=S)
+    assert all(T.is_hub(s) for s in stops)
