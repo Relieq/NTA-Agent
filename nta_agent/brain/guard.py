@@ -53,6 +53,14 @@ def sanitize_edits(edits: dict, profile, valid_army_uids, valid_build_ids=None, 
             occ["max_march_ms"] = int(_num(occ_in["max_march_ms"], 0, 10 ** 9, 0))
         if "expansion" in occ_in and str(occ_in["expansion"]) in _EXPANSION:
             occ["expansion"] = str(occ_in["expansion"])
+        if isinstance(occ_in.get("avoid_monsters"), list):   # guardians the player won't fight
+            ids = []
+            for x in occ_in["avoid_monsters"][:50]:
+                try:
+                    ids.append(int(x))
+                except (TypeError, ValueError):
+                    pass
+            occ["avoid_monsters"] = sorted(set(ids))
         pol_in = occ_in.get("policy")
         # the global lead order is the player's (default "auto" = the sim decides per
         # battle, user 2026-09-27); only a situation-matched lesson may carry one
@@ -234,6 +242,7 @@ def _safe_lever_edits(lever, valid_army_uids, valid_build_ids) -> dict:
     if isinstance(clean.get("occupy"), dict):
         clean["occupy"].pop("max_loss", None)   # the user's hard risk cap — never a lesson
         clean["occupy"].pop("expansion", None)  # the player's pattern — never a lesson
+        clean["occupy"].pop("avoid_monsters", None)
         if not clean["occupy"]:
             clean.pop("occupy")
     return clean
