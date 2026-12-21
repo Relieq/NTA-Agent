@@ -8,11 +8,21 @@ export default {
  components:{ Collapsible },
  setup(){
   const armies = ref([]); const group = ref([]); const saved = ref("");
+  // Giữ biên: chiếm trước ô trống sát quân/đất địch (đứng trên mọi việc khác, kể cả hội quân)
+  const defend = ref(false); const defendSaved = ref("");
 
   async function load(){
    const a = await getJSON("/api/armies"); if (Array.isArray(a)) armies.value = a;
    const p = await getJSON("/api/profile");
    if (p && p.army && Array.isArray(p.army.group)) group.value = p.army.group.map(String);
+   defend.value = !!(p && p.occupy && p.occupy.defend_border);
+  }
+  async function setDefend(on){
+   defendSaved.value = "";
+   const r = await postJSON("/api/profile", { occupy: { defend_border: !!on } });
+   const ok = r && r.ok && r.applied && r.applied.occupy && "defend_border" in r.applied.occupy;
+   defend.value = ok ? !!r.applied.occupy.defend_border : !on;
+   defendSaved.value = ok ? (defend.value ? "Đã bật ✓" : "Đã tắt ✓") : "Lưu lỗi";
   }
   onMounted(load);
   usePolling(async ()=>{ const a=await getJSON("/api/armies"); if(Array.isArray(a)) armies.value=a; }, 4000);
@@ -47,12 +57,18 @@ export default {
    const f=dragFrom.value; dragFrom.value=-1; if(f<0||f===i) return;
    const g=group.value.slice(); const [x]=g.splice(f,1); g.splice(i,0,x); group.value=g; saved.value="";
   }
-  return { armies, group, saved, inGroup, toggle, save, names, orderSummary, move, nameOf, byUid,
+  return { armies, group, saved, inGroup, toggle, save, defend, defendSaved, setDefend, names, orderSummary, move, nameOf, byUid,
            dragFrom, onDragStart, onDragOver, onDrop };
  },
  template:`<div class="card"><h2>Đội farm (nhóm nâng cấp / farm)</h2>
   <div class="kv" style="color:#8b949e;margin-bottom:8px">Chọn các đội là <b>đội farm</b>. Nâng-lính rút
    lính dưới cấp từ nhóm này để nâng; nếu không chọn đội nào, nâng-lính sẽ <b>không chạy</b>. (Tối đa 5 đội/ô.)</div>
+  <label class="kv" style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-bottom:8px">
+   <input type="checkbox" :checked="defend" @change="setDefend($event.target.checked)"/>
+   <b>Giữ biên</b>
+   <span class="muted" style="font-size:12px">· chiếm trước ô trống sát quân/đất địch, kể cả phải mượn đội đang hội quân</span>
+   <span style="color:#199e70;font-size:12px">{{ defendSaved }}</span>
+  </label>
   <Collapsible id="farm-group" title="Chọn đội farm"
    :summary="group.length ? group.length+' đội: '+names() : 'chưa chọn đội nào'">
   <div v-for="a in armies" :key="a.uid" style="display:flex;align-items:center;gap:8px;margin:3px 0">
