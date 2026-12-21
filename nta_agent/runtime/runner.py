@@ -392,9 +392,13 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     from nta_agent.execution.profile import active_formation as _active_formation
     from nta_agent.runtime.claims_wiring import recruit_locked, wire_claims
 
+    _occupy_rule = next((r for r in _rules if getattr(r, "name", "") == "occupy_cell"), None)
+
     def _dig_group_uids():   # the farm group IS the dig group while a confirmed dig is on
-        try:
-            if not dig.is_live():
+        try:                 # ...and while it gathers for a group strike (an automatic dig):
+            # a brain redeploy pulled a member off the stage twice, so the group never met
+            striking = getattr(_occupy_rule, "_group_target", None) is not None
+            if not (striking or dig.is_live()):
                 return set()
             return {str(u) for u in (_active_formation(profile).get("group") or [])}
         except Exception:
