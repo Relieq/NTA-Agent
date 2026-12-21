@@ -7,6 +7,8 @@ older predictors and for army *selection*; they no longer drive the decision.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from typing import Any
 
 from nta_agent.execution.predictors.battle import BattlePrediction, default_pawn_power
@@ -77,6 +79,7 @@ class SimBattlePredictor:
             area_size=area_size, enemy_army_conf=enemy_army_conf,
         )
         res = self.bridge.forecast(inp)
+        _log_input(inp, res)
 
         my_pawns = [p for a in armies for p in (a.get("pawns") or [])]
         my_power = self._power(my_pawns)
@@ -107,3 +110,32 @@ class SimBattlePredictor:
         stats predictor rather than guessing.
         """
         raise SimUnavailable("SimBattlePredictor.predict() needs target context; use predict_target()")
+
+
+_LOG_KEEP = 400
+
+
+def _log_input(inp: dict, res: dict) -> None:
+    """Keep the last few hundred forecast inputs (and verdicts) on disk, so a real battle
+    record can be compared with exactly what the forecast was given (2026-12-21: every
+    loss to 4109 was forecast clean, while the same engine fed the record's own inputs
+    forecasts the deaths). Best-effort: never raises."""
+    import os
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return                        # never write into the real run folder from tests
+    try:
+        import json
+        import time
+
+        from nta_agent import paths
+        path = Path(paths.run_dir()) / "sim_inputs.jsonl"
+        line = json.dumps({"ts": time.time(), "input": inp,
+                           "result": {k: res.get(k) for k in ("isWin", "lossPercent", "lossLv")}},
+                          ensure_ascii=False, default=str)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+        if path.stat().st_size > 8_000_000:
+            lines = path.read_text(encoding="utf-8").splitlines()[-_LOG_KEEP:]
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except Exception:
+        pass
