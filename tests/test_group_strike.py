@@ -259,3 +259,41 @@ def test_between_strikes_one_army_goes_home_to_level():
     assert trip.started == ("g2", 2) and acts.moves == [(["g2"], 7)]
     assert ev[-1][0] == "level_trip" and ev[-1][1]["pawns"] == 2
 
+
+
+def _leveling_state(*puids):
+    return SimpleNamespace(raw={"player": {"pawnLevelingQueues": [
+        {"puid": u, "index": 7, "needTime": 600000, "surplusTime": 600000} for u in puids]}},
+        main_city_index=7, resources=SimpleNamespace(exp_book=0, cereal=0))
+
+
+def _two_win(plan):
+    return SimpleNamespace(win=len(plan.armies) >= (2 if plan.target == RICH else 1),
+                           loss_percent=0.0, pawn_survival=[])
+
+
+def test_a_member_leveling_at_home_is_away_and_the_others_strike():
+    # live 2026-12-22: Đội 4 had pawns in the leveling queue after its trip; the lock took
+    # it in and the four others stood idle for 35 min
+    ev = []
+    r = _rule(ev)
+    r._dig_stage = lambda cell, members, *_: RICH - 1
+    armies = [_army("g1", RICH - 1), _army("g2", RICH - 2), _army("g3", 7)]
+    out = r._group_strike(_cands(), _plans_for(armies), _two_win, Acts(armies),
+                          _leveling_state("g3-p"), set())
+    locks = [d for k, d in ev if k == "group_strike"]
+    assert locks and locks[0]["armies"] == ["g1", "g2"]
+    assert out == "gather" and [a["uid"] for a in r._rally[0]] == ["g2"]
+
+
+def test_a_lock_is_dropped_at_once_when_a_member_starts_leveling():
+    import time
+    ev = []
+    r = _rule(ev)
+    r._group_target = (RICH, time.time())          # locked with all three
+    armies = [_army("g1", RICH - 1), _army("g2", RICH - 1), _army("g3", 7)]
+    out = r._group_strike(_cands(), _plans_for(armies), _predict, Acts(armies),
+                          _leveling_state("g3-p"), set())
+    assert ("group_strike_drop", {"cell": RICH, "xy": [RICH % W, RICH // W],
+                                  "why": "một đội đang nâng cấp"}) in ev
+    assert out is None and r._group_target is None   # two can't take it: farm as usual

@@ -424,10 +424,11 @@ class OccupyCell:
     group_strike_cool_s: float = 1800.0       # a cell the whole group can't take is left this long
     group_state_path: object = None    # file keeping the group-strike lock across restarts
     _group_target_v: object = None     # (cell, locked_at)
-    level_trip: object = None          # LevelTrip: while one army levels at home, no strike
+    level_trip: object = None          # LevelTrip: one army home leveling, the rest strike
     _group_loaded: bool = False
     _stage_block: dict = field(default_factory=dict)  # gather cell -> retry-after (it was full)
     _group_skip: dict = field(default_factory=dict)  # cell -> retry-after (hard / gave up)
+    _leveling_away: set = field(default_factory=set)  # group armies with pawns in the leveling queue
     _group_eval: dict = field(default_factory=dict)  # (cell, roster) -> (verdict, at)
     ally_frontier_max: int = 40    # cells touching ally land probed per sweep (one request each)
     dig_hard_sink: object = None   # callable(cell): the dig group can't win it now
@@ -706,7 +707,7 @@ class OccupyCell:
     def _away_uids(self) -> set[str]:
         """Armies away from the farm right now: stepping over to swap with a buffer, or
         home on a leveling trip (the rest of the group carries on without them)."""
-        out: set[str] = set()
+        out: set[str] = set(getattr(self, "_leveling_away", ()) or ())
         if self.level_trip is not None:
             out |= self.level_trip.uids()
         if self.away_source is None:
@@ -882,6 +883,24 @@ class OccupyCell:
             if self.on_event:
                 self.on_event(kind, {"cell": cell, "xy": [cell % 600, cell // 600], **kw})
 
+        try:
+            all_armies = actions.get_player_armys()
+        except Exception:
+            all_armies = []
+        # A member with a pawn in the leveling queue can't move for as long as the queue
+        # runs: it is away like an army on a trip, and the others strike without it
+        # (live 2026-12-22: Đội 4 leveled at home after its trip, the strike locked a lv5
+        # cell with it and the four others stood idle for 35 min).
+        lv_pawns = {str(u) for u in leveling_pawn_uids(state)}
+        grp = self._dig_group()
+        self._leveling_away = {str(a.get("uid")) for a in all_armies
+                               if str(a.get("uid")) in grp
+                               and any(str(p.get("uid")) in lv_pawns
+                                       for p in a.get("pawns") or [])}
+        if self._group_target is not None and self._leveling_away:
+            cell, _at = self._group_target
+            self._group_target = None           # re-pick with the armies at hand
+            say("group_strike_drop", cell, why="một đội đang nâng cấp")
         if self._group_target is not None:
             cell, at = self._group_target
             if cell not in by_index:            # ours now (or no longer attackable)
@@ -891,11 +910,7 @@ class OccupyCell:
                 self._group_target = None
                 self._group_skip[cell] = now + self.group_strike_cool_s
                 say("group_strike_drop", cell, why="chờ nhóm quá lâu")
-        try:
-            all_armies = actions.get_player_armys()
-        except Exception:
-            all_armies = []
-        members = self._group_members(all_armies, excluded)
+        members = self._group_members(all_armies, set(excluded) | self._leveling_away)
         # Between two strikes one army may go home to level (one trip at a time). The
         # others carry on: ``members`` leaves out the army on a trip, so the group strike
         # only locks what the armies at hand can take (user 2026-12-21).
