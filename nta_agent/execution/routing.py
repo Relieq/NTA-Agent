@@ -198,6 +198,22 @@ class Router:
         except Exception:
             return None
 
+    def heals_on_way(self, start: int, dest: int, *, speed: int = DEFAULT_SPEED,
+                     attack: bool = True) -> bool:
+        """True when the route to ``dest`` stops in the main city or at a fort: the army
+        is healed to full there, so the battle sees it at full hp (live 2026-12-22: Đội 2
+        was forecast with its hero at 260/467 -> clean win, healed on the way, fought at
+        467 -> all nine dead; the same engine agrees with both)."""
+        start, dest = int(start), int(dest)
+        terrain = self._terrain()
+        if terrain is None or not terrain.main or start == dest:
+            return False
+        try:
+            stops, _secs = plan(start, dest, terrain, attack=attack, speed=speed)
+        except Exception:
+            return False
+        return any(terrain.is_hub(c) for c in stops)
+
     def launch_cell(self, start: int, dest: int, *, speed: int = DEFAULT_SPEED,
                     attack: bool = True) -> int:
         """The cell the last leg to ``dest`` will leave from: the route's last stop, else

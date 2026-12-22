@@ -1,6 +1,8 @@
 """Engine march formula + route choice. speed=360 -> 1 cell = 10 s (C), so the numbers are
 the hand-computed cell counts x C divided by the engine's multiplier (the engine floors a
 boosted leg at 1 s, so 1 cell must be well above that)."""
+from types import SimpleNamespace
+
 import pytest
 
 from nta_agent.execution.routing import Terrain, plan
@@ -294,3 +296,35 @@ def test_from_the_city_out_it_stops_on_the_edge(attack):
     stops, secs = plan(MAIN, dest, T, attack=attack, speed=S)
     assert len(stops) == 1 and T.ring(stops[0]) == 6 and not T.is_hub(stops[0])
     assert secs < T.leg_s(MAIN, dest, move=not attack, speed=S)
+
+
+def test_heals_on_way_when_the_route_stops_in_the_city_or_a_fort():
+    r = Router(lambda: T)
+    far = i(140, 100)
+    stops, _ = plan(i(112, 104), i(88, 98), T, attack=True, speed=S)
+    assert r.heals_on_way(i(112, 104), i(88, 98)) == any(T.is_hub(c) for c in stops)
+    assert r.heals_on_way(i(150, 100), i(152, 100)) is False        # straight, no stop
+    assert r.heals_on_way(far, far) is False
+    assert Router(lambda: None).heals_on_way(MAIN, far) is False
+
+
+def test_the_forecast_sees_an_army_healed_when_its_route_passes_a_hub():
+    # live 2026-12-22: Đội 2 forecast with its hero at 260/467 (clean win), healed at a
+    # fort and in the city on the way, fought at 467 and lost all nine
+    from nta_agent.execution.heuristics import OccupyCell
+
+    class R:
+        def __init__(self, heal):
+            self.heal = heal
+
+        def launch_cell(self, start, dest, **kw):
+            return start + 1
+
+        def heals_on_way(self, start, dest, **kw):
+            return self.heal
+
+    army = {"uid": "A", "index": 10, "pawns": [{"uid": "p", "id": 3101, "hp": [260, 467]}]}
+    healed = OccupyCell._from_launch([army], 99, SimpleNamespace(router=R(True)))
+    assert healed[0]["pawns"][0]["hp"][0] == 467 and healed[0]["index"] == 11
+    as_is = OccupyCell._from_launch([army], 99, SimpleNamespace(router=R(False)))
+    assert as_is[0]["pawns"][0]["hp"] == [260, 467]
