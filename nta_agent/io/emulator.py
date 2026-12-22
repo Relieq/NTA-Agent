@@ -68,12 +68,12 @@ class Emulator:
     def quit(self) -> None:
         self._ld("quit", "--index", str(self.index))
 
-    def wait_ready(self, dm) -> bool:
+    def wait_ready(self, dm, timeout: float | None = None) -> bool:
         """adb lists the device AND the system finished booting — several polls in a row.
         Right after boot the rooted LDPlayer restarts adbd once and adb goes 'offline' for
         a few seconds; a single good poll let the token refresh run into that and fail
         every try (live 2026-12-22: the first start of the day crashed, the second worked)."""
-        end = self._clock() + self.ready_timeout
+        end = self._clock() + (self.ready_timeout if timeout is None else timeout)
         good = 0
         while True:
             try:
@@ -113,6 +113,24 @@ class EmulatorPower:
             self.shutdown()
             raise RuntimeError("giả lập không sẵn sàng (adb chưa thấy thiết bị) — thôi")
         return started
+
+    def recover(self, dm, timeout: float = 60.0) -> bool:
+        """adb said 'device offline'. If the emulator is not running any more (closed while
+        we were starting — live 2026-12-22, the agent then waited ~12 min for a device that
+        was never coming back), launch it again and stop it afterwards; otherwise wait a
+        short while for adb to settle."""
+        try:
+            running = self.emu.is_running()
+        except Exception:
+            running = True
+        if not running:
+            try:
+                self.emu.launch()
+            except Exception:
+                return False
+            self._started = True
+            return bool(self.emu.wait_ready(dm))
+        return bool(self.emu.wait_ready(dm, timeout=timeout))
 
     def shutdown(self) -> None:
         if self._started:

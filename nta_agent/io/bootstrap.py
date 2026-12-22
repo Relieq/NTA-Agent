@@ -148,7 +148,7 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
             pass
         if power is not None:
             try:
-                return bool(power.emu.wait_ready(dm))
+                return bool(power.recover(dm))
             except Exception:
                 return False
         import time as _t
@@ -163,10 +163,9 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
         return False
 
     def _refresh() -> bool:
-        launched = False
         if power is not None:
             try:
-                launched = bool(power.ensure_up(dm))
+                power.ensure_up(dm)
             except Exception as e:
                 _say(f"emulator start failed: {e}")
                 return False
@@ -218,6 +217,7 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
                             attempt -= 1
             return False
         finally:
-            if launched and power is not None:
+            # shutdown only stops an emulator WE launched (at the start or while recovering)
+            if power is not None:
                 power.shutdown()
     return _refresh
