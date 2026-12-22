@@ -106,10 +106,14 @@ def plan(start: int, dest: int, terrain: Terrain, *, attack: bool,
         return t.leg_s(a, b, move=not (last and attack), speed=speed)
 
     best = (leg(start, dest, last=True), [])
-    # 1 stop: entry (an ordinary zone cell or a hub)
+    # 1 stop: entry, hub or exit (from inside the zone there is no entry, but the
+    # exit alone still pays — live 2026-12-22: city -> (303,578) went straight)
     first = {e: leg(start, e) + stop_s for e in entries if e != dest}
     for e, te in first.items():
         best = min(best, (te + leg(e, dest, last=True), [e]))
+    for x in exits:
+        if x not in first and x not in (start, dest):
+            best = min(best, (leg(start, x) + stop_s + leg(x, dest, last=True), [x]))
     # 2 stops: entry -> hub, or entry -> exit
     second: dict = {}
     for e, te in first.items():
