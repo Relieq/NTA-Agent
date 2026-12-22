@@ -66,6 +66,10 @@ class DeviceManager:
         return [p[0] for p in (ln.split() for ln in out.splitlines()[1:])
                 if len(p) == 2 and p[1] == "device"]
 
+    def reconnect_offline(self) -> None:
+        """Drop the transports adb shows as 'offline' so they come back fresh."""
+        self._raw(["reconnect", "offline"], timeout=15)
+
     @property
     def serial(self) -> str:
         if not self._serial:
