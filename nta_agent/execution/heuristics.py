@@ -584,29 +584,40 @@ class OccupyCell:
         from nta_agent.execution.expansion import land_value, sort_key
         cfg = self._config()
         max_loss = float(self.profile.occupy.get("max_loss", 0) or 0) if self.profile else 0.0
-        scored = []
-        for c in cands:
-            plan = best_plan([c], plans_for, predict, distance=self._plan_dist)
-            if plan is None or not plan.prediction.win:
-                continue
-            if plan.prediction.loss_percent > max_loss:
-                continue
+
+        def head(c):
+            # the preset key without its last part (the loss): known before any sim
             key = sort_key(mode, owned_neighbors=c.owned_neighbors,
                            land_value=land_value(cfg, c.land_id) if cfg else 0,
-                           loss_percent=plan.prediction.loss_percent)
+                           loss_percent=0.0)[:-1]
             if mode in ("octopus", "hybrid"):   # richness-driven modes: take the lands whose chest we can pay
                 key = (0 if self._chest_pays(c, cfg) else 1,) + key
-            # Final tiebreak: prefer the NEAREST cell. The preset key (spiral:
-            # exposure, octopus: land value) still dominates, but among cells that
-            # tie on it — very common when many 0-loss cells share owned_neighbors —
-            # the nearest is chosen. Without this the pick fell to arbitrary
-            # discovery order and could chase a far cell that then loops on bridging,
-            # starving near 0-loss cells (observed skip bug).
-            scored.append((key, self._plan_dist(plan), plan))
-        if not scored:
-            return None
-        scored.sort(key=lambda t: (t[0], t[1]))
-        return scored[0][2]
+            return key
+
+        # The loss only breaks ties inside one head, so simulate head by head (best
+        # first) and stop at the first head with a winner: same pick, far fewer sims
+        # (live 2026-12-22: ~880 sims, 5 min, for 147 cells of which the lv0/lv1 ones
+        # could never be picked while a lv2 one was winnable).
+        groups: dict = {}
+        for c in cands:
+            groups.setdefault(head(c), []).append(c)
+        for key in sorted(groups):
+            scored = []
+            for c in groups[key]:
+                plan = best_plan([c], plans_for, predict, distance=self._plan_dist)
+                if plan is None or not plan.prediction.win:
+                    continue
+                if plan.prediction.loss_percent > max_loss:
+                    continue
+                # Final tiebreak: prefer the NEAREST cell. Among cells that tie on the
+                # key — very common when many 0-loss cells share it — the nearest is
+                # chosen; without it the pick fell to discovery order and could chase a
+                # far cell that then loops on bridging (observed skip bug).
+                scored.append((plan.prediction.loss_percent, self._plan_dist(plan), plan))
+            if scored:
+                scored.sort(key=lambda t: (t[0], t[1]))
+                return scored[0][2]
+        return None
 
     def _select_idle(self, actions, i, locked):
         """Idle, unlocked armies that can attack cell ``i``. Returns [] when the cell

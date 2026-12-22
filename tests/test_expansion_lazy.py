@@ -1,0 +1,99 @@
+"""_expansion_select simulates head by head (preset key without the loss) and stops at
+the first head with a winner: the pick must equal the old 'simulate everything' one."""
+from __future__ import annotations
+
+import random
+from types import SimpleNamespace
+
+import pytest
+
+from nta_agent.execution.advisor import Plan, best_plan
+from nta_agent.execution.expansion import sort_key
+from nta_agent.execution.heuristics import OccupyCell
+
+
+class Cfg:
+    def __init__(self, values):
+        self.values = values
+
+    def table(self, name):
+        return {lid: {"lv": 1} for lid in self.values}
+
+
+def _old_pick(rule, cands, plans_for, predict, mode, values, max_loss):
+    scored = []
+    for c in cands:
+        plan = best_plan([c], plans_for, predict, distance=rule._plan_dist)
+        if plan is None or not plan.prediction.win or plan.prediction.loss_percent > max_loss:
+            continue
+        key = sort_key(mode, owned_neighbors=c.owned_neighbors, land_value=values[c.land_id],
+                       loss_percent=plan.prediction.loss_percent)
+        if mode in ("octopus", "hybrid"):
+            key = (1,) + key
+        scored.append((key, rule._plan_dist(plan), plan))
+    scored.sort(key=lambda t: (t[0], t[1]))
+    return scored[0][2] if scored else None
+
+
+@pytest.mark.parametrize("mode", ["spiral", "octopus", "hybrid"])
+@pytest.mark.parametrize("seed", range(40))
+def test_same_pick_as_simulating_everything(mode, seed, monkeypatch):
+    rnd = random.Random(seed)
+    values = {lid: rnd.choice([0, 10, 20, 40]) for lid in range(1, 6)}
+    import nta_agent.execution.expansion as exp
+    monkeypatch.setattr(exp, "land_value", lambda cfg, lid: values[lid])
+    cands = [SimpleNamespace(index=1000 + k, land_id=rnd.randint(1, 5),
+                             owned_neighbors=rnd.randint(1, 3)) for k in range(25)]
+    verdict = {}
+    for c in cands:
+        for lab in ("a", "b"):
+            verdict[(c.index, lab)] = SimpleNamespace(win=rnd.random() < 0.4,
+                                                      loss_percent=rnd.choice([0, 0, 5, 30]))
+    sims = []
+
+    def plans_for(i):
+        return [Plan(armies=[{"uid": lab, "index": i + d}], target=i, label=lab, prediction=None)
+                for lab, d in (("a", 3), ("b", rnd_d[i]))]
+
+    rnd_d = {c.index: rnd.randint(0, 6) for c in cands}
+
+    def predict(plan):
+        sims.append(plan.target)
+        return verdict[(plan.target, plan.label)]
+
+    prof = SimpleNamespace(occupy={"expansion": mode, "max_loss": 10},
+                           army={"group": [], "presets": {}, "active": ""})
+    rule = OccupyCell(profile=prof)
+    rule._config = lambda: Cfg(values)
+    rule._chest_pays = lambda c, cfg: False
+    rule._plan_dist = lambda plan: abs(plan.armies[0]["index"] - plan.target)
+    old = _old_pick(rule, cands, plans_for, predict, mode, values, 10)
+    n_old = len(sims)
+    sims.clear()
+    new = rule._expansion_select(cands, plans_for, predict, mode)
+    assert (old and (old.target, old.label)) == (new and (new.target, new.label))
+    assert len(sims) <= n_old
+
+
+def test_poor_cells_are_not_simulated_once_a_rich_one_wins(monkeypatch):
+    import nta_agent.execution.expansion as exp
+    monkeypatch.setattr(exp, "land_value", lambda cfg, lid: {1: 40, 2: 0}[lid])
+    rich = SimpleNamespace(index=1, land_id=1, owned_neighbors=1)
+    poor = [SimpleNamespace(index=10 + k, land_id=2, owned_neighbors=1) for k in range(30)]
+    sims = []
+
+    def plans_for(i):
+        return [Plan(armies=[{"uid": "A", "index": i}], target=i, label="x", prediction=None)]
+
+    def predict(plan):
+        sims.append(plan.target)
+        return SimpleNamespace(win=True, loss_percent=0)
+
+    prof = SimpleNamespace(occupy={"expansion": "octopus", "max_loss": 0},
+                           army={"group": [], "presets": {}, "active": ""})
+    rule = OccupyCell(profile=prof)
+    rule._config = lambda: Cfg({1: 0, 2: 0})
+    rule._chest_pays = lambda c, cfg: False
+    rule._plan_dist = lambda plan: 0
+    assert rule._expansion_select(poor + [rich], plans_for, predict, "octopus").target == 1
+    assert sims == [1]
