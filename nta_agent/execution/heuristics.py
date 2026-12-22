@@ -429,6 +429,7 @@ class OccupyCell:
     _stage_block: dict = field(default_factory=dict)  # gather cell -> retry-after (it was full)
     _group_skip: dict = field(default_factory=dict)  # cell -> retry-after (hard / gave up)
     _leveling_away: set = field(default_factory=set)  # group armies with pawns in the leveling queue
+    cereal_hold_source: object = None  # callable -> cereal kept for a revive (a trip waits for the rest)
     _group_eval: dict = field(default_factory=dict)  # (cell, roster) -> (verdict, at)
     ally_frontier_max: int = 40    # cells touching ally land probed per sweep (one request each)
     dig_hard_sink: object = None   # callable(cell): the dig group can't win it now
@@ -977,6 +978,15 @@ class OccupyCell:
             return None
         return "wait" if res is None else res
 
+    def _spendable_cereal(self, state) -> int:
+        have = int(state.resources.cereal or 0)
+        if self.cereal_hold_source is not None:   # a revive comes first
+            try:
+                have -= int(self.cereal_hold_source() or 0)
+            except Exception:
+                pass
+        return max(have, 0)
+
     def _start_level_trip(self, members, state, actions) -> bool:
         """Between two group strikes: send the farm army with the most under-target
         pawns home to level them (as many as the books allow), when the stay is worth
@@ -994,7 +1004,7 @@ class OccupyCell:
         cand = [a for a in members if str(a.get("uid")) in grp]
         prop = self.level_trip.propose(cand, target, rows, state.resources.exp_book,
                                        lambda a: march_home_s(actions, a, main),
-                                       cereal=state.resources.cereal)
+                                       cereal=self._spendable_cereal(state))
         if prop is None:
             return False
         army, pawns, stay, march = prop
@@ -2251,9 +2261,27 @@ class ReviveInjured:
     profile: object = None
     origin_source: object = None  # callable(pawn uid) -> the army uid the pawn died in (OriginBook)
     missing_skip_s: float = 3600.0  # a pawn the server says is gone (500017): leave it this long
+    cost_source: object = None    # callable -> {pawn_id: base cost} of THIS match
+    cereal_need: int = 0          # cereal of the next revive: every other cereal user leaves it
     _cooldown: int = 0
     _injured: object = None
     _skip: dict = field(default_factory=dict)   # pawn uid -> retry-after (epoch s)
+
+    def _revive_cost(self, pawn) -> int:
+        from nta_agent.execution.injury import revive_cereal
+        costs, table = None, 0
+        if self.cost_source is not None:
+            try:
+                costs = self.cost_source()
+            except Exception:
+                costs = None
+        try:
+            from nta_agent.data.config import GameConfig
+            table = int(GameConfig.load().pawn_recruit_cost(int(pawn.get("id", 0) or 0))
+                        .get("cereal", 0) or 0)
+        except Exception:
+            table = 0
+        return revive_cereal(pawn, costs, table)
 
     def _enabled(self) -> bool:
         if self.profile is None:
@@ -2262,18 +2290,26 @@ class ReviveInjured:
         return bool(rev.get("enabled", True))
 
     def applies(self, state: GameState, actions: Actions) -> bool:
-        if self._cooldown > 0:
-            self._cooldown -= 1
-            return False
-        if not state.main_city_index or not self._enabled():
-            return False
-        if state.resources.cereal < self.min_cereal:
-            return False
+        # Reviving comes first for cereal (user 2026-12-22): the next revive's price is
+        # held back from leveling, the composer and recruiting — known every tick, even
+        # while this rule backs off.
+        from nta_agent.execution.injury import best_injured
         player = (state.raw or {}).get("player") or {}
         import time as _time
         now = _time.time()
-        self._injured = [p for p in (player.get("injuryPawns") or [])
-                         if self._skip.get(str(p.get("uid")), 0) <= now]
+        injured = [p for p in (player.get("injuryPawns") or [])
+                   if self._skip.get(str(p.get("uid")), 0) <= now]
+        on = bool(state.main_city_index) and self._enabled()
+        nxt = best_injured(injured) if on else None
+        self.cereal_need = self._revive_cost(nxt) if nxt else 0
+        if self._cooldown > 0:
+            self._cooldown -= 1
+            return False
+        if not on:
+            return False
+        if state.resources.cereal < max(self.min_cereal, self.cereal_need):
+            return False                # wait for it quietly (no 500012 every few ticks)
+        self._injured = injured
         return bool(self._injured)
 
     def act(self, actions: Actions) -> None:
@@ -2351,9 +2387,20 @@ class Leveling:
     on_event: object = None
     profile: object = None
     trip: object = None             # LevelTrip: one farm army home to level a batch
+    cereal_hold_source: object = None  # callable -> cereal kept for a higher use (revive)
     _cooldown: int = 0
     _pending: object = None
     _trip_lv: int = 0
+
+    def _cereal(self, state) -> int:
+        """Cereal leveling may spend: what's left after the revive's hold."""
+        have = int(state.resources.cereal or 0)
+        if self.cereal_hold_source is not None:
+            try:
+                have -= int(self.cereal_hold_source() or 0)
+            except Exception:
+                pass
+        return max(have, 0)
 
     def _queue_uids(self, state) -> set:
         from nta_agent.execution.army_health import leveling_pawn_uids
@@ -2411,7 +2458,7 @@ class Leveling:
             return True
         p = todo[0]
         need = self._step_cost(p)
-        short = [k for k, have in (("lương", state.resources.cereal),
+        short = [k for k, have in (("lương", self._cereal(state)),
                                    ("sách", state.resources.exp_book))
                  if need.get(k, 0) > have]
         if short:                          # wait for it here (no refused call, no backoff)
@@ -2421,7 +2468,7 @@ class Leveling:
                 self.on_event("level_trip_wait", {
                     "army": army.get("name") or uid, "short": short,
                     "need": {k: need.get(k, 0) for k in short},
-                    "have": {"lương": state.resources.cereal,
+                    "have": {"lương": self._cereal(state),
                              "sách": state.resources.exp_book}})
             return False
         self._trip_lv = int(p.get("lv", 0) or 0)
@@ -2485,6 +2532,14 @@ class Leveling:
                                 queue_uids=self._queue_uids(state),
                                 exp_book=state.resources.exp_book,
                                 max_leveling=int(cfg.get("max_leveling", 1) or 1))
+        if act is not None and act.kind == "level" and self.cereal_hold_source is not None:
+            # in place too: the revive's cereal comes first
+            pawn = next((p for a in home_farm + ([level_army] if level_army else [])
+                         for p in a.get("pawns") or [] if str(p.get("uid")) == str(act.pawn_uid)),
+                        None)
+            need = self._step_cost(pawn).get("lương", 0) if pawn else 0
+            if need and need > self._cereal(state):
+                act = None
         self._pending = act
         if act and self.on_event:
             self.on_event("leveling", {"kind": act.kind,
@@ -3807,6 +3862,7 @@ class ArmyComposer:
     pawn_cost_source: object = None  # callable -> {pawn_id: base cost} of THIS match
     excluded_source: object = None   # callable -> uids a higher-priority owner holds (ArmyClaims)
     cereal_need: int = 0             # cereal of the next recruit: leveling leaves it alone
+    cereal_hold_source: object = None  # callable -> cereal kept for a revive (it comes first)
     _assembling: object = None       # None = not judged yet (first tick): follows 'a goal exists'
     rename_retry_ticks: int = 12      # after a failed rename (e.g. 500036 in battle)
     _rename_wait: dict = field(default_factory=dict)  # uid -> applies() calls to skip
@@ -4021,6 +4077,11 @@ class ArmyComposer:
         need = cereal_cost(pid, table, costs)
         self.cereal_need = int(need or 0)     # held for the composer whether or not it is short
         have = int(getattr(res, "cereal", 0) or 0)
+        if self.cereal_hold_source is not None:   # a revive comes first
+            try:
+                have = max(have - int(self.cereal_hold_source() or 0), 0)
+            except Exception:
+                pass
         if not need or have >= need:
             return None
         prod = int((getattr(state, "production", None) or {}).get("cereal", 0) or 0)

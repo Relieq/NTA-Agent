@@ -439,6 +439,27 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         if getattr(_r, "name", "") in ("recruit", "army_composer", "buffer_leveling"):  # per-match price
             from nta_agent.runtime import world_random as _wr_cost
             _r.pawn_cost_source = lambda: _wr_cost.load_pawn_costs(cfg.world_random_path)
+    # Cereal: a revive comes first (user 2026-12-22) — the next revive's price is held back
+    # from leveling (in place, trips), the composer, the buffers' leveling and recruiting.
+    _revive = next((r for r in _rules if getattr(r, "name", "") == "revive_injured"), None)
+    if _revive is not None:
+        from nta_agent.runtime import world_random as _wr_rev
+        _revive.cost_source = lambda: _wr_rev.load_pawn_costs(cfg.world_random_path)
+
+        def _revive_hold(r=_revive):
+            return int(getattr(r, "cereal_need", 0) or 0)
+        for _r in _rules:
+            _n = getattr(_r, "name", "")
+            if _n in ("leveling", "occupy_cell", "army_composer"):
+                _r.cereal_hold_source = _revive_hold
+            elif _n == "buffer_leveling":
+                _prev_hold = _r.cereal_hold_source
+                _r.cereal_hold_source = lambda h=_prev_hold: (
+                    int(h() if h else 0) + _revive_hold())
+            elif _n == "recruit":
+                _prev_res = _r.reserve_source
+                _r.reserve_source = lambda h=_prev_res: {"cereal": int(
+                    ((h() if h else None) or {}).get("cereal", 0) or 0) + _revive_hold()}
     _forge_rule = next((r for r in _rules if getattr(r, "name", "") == "forge"), None)
     if _forge_rule is not None:
         for _r in _rules:
