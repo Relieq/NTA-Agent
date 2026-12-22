@@ -1091,8 +1091,9 @@ class OccupyCell:
     @staticmethod
     def _from_launch(armies, target: int, actions):
         """The armies as they will stand when the attack leg leaves: each group (armies on
-        one cell travel together) moved to its route's last stop. The forecast reads the
-        entry side from there."""
+        one cell travel together) moved to its route's last stop, and healed to full when
+        the route stops in the city or at a fort (instant heal there). The forecast reads
+        the entry side and the hp from there — the state the battle will really see."""
         router = getattr(actions, "router", None)
         if router is None or not hasattr(router, "launch_cell"):
             return armies
@@ -1102,17 +1103,27 @@ class OccupyCell:
             sp = int(a.get("march_speed", 0) or 0) or 0
             if sp:
                 speeds[i] = min(speeds.get(i, sp), sp)
+        from nta_agent.execution.occupy_planner import full_hp_pawns
         launch: dict[int, int] = {}
+        heals: dict[int, bool] = {}
         out = []
         for a in armies:
             i = int(a.get("index", 0) or 0)
             if i not in launch:
+                kw = {"speed": speeds[i]} if i in speeds else {}
                 try:
-                    kw = {"speed": speeds[i]} if i in speeds else {}
                     launch[i] = int(router.launch_cell(i, int(target), attack=True, **kw))
                 except Exception:
                     launch[i] = i
-            out.append(a if launch[i] == i else {**a, "index": launch[i]})
+                try:
+                    heals[i] = bool(hasattr(router, "heals_on_way")
+                                    and router.heals_on_way(i, int(target), attack=True, **kw))
+                except Exception:
+                    heals[i] = False
+            b = a if launch[i] == i else {**a, "index": launch[i]}
+            if heals[i]:
+                b = {**b, "pawns": full_hp_pawns(b.get("pawns") or [])}
+            out.append(b)
         return out
 
     def _dig_stage(self, cell: int, members, all_armies=None) -> int:
