@@ -284,3 +284,13 @@ def test_stops_are_only_the_city_a_fort_or_the_zone_edge(start, dest):
 def test_inside_the_zone_there_is_no_entry_stop():
     stops, _ = plan(i(105, 100), MAIN, T, attack=False, speed=S)
     assert all(T.is_hub(s) for s in stops)
+
+
+@pytest.mark.parametrize("attack", [True, False])
+def test_from_the_city_out_it_stops_on_the_edge(attack):
+    # live 2026-12-22: city -> (303,578), 37 cells, went straight; a stop on the edge
+    # on the way was faster (no entry stop from inside the zone took the exit with it)
+    dest = i(140, 100)
+    stops, secs = plan(MAIN, dest, T, attack=attack, speed=S)
+    assert len(stops) == 1 and T.ring(stops[0]) == 6 and not T.is_hub(stops[0])
+    assert secs < T.leg_s(MAIN, dest, move=not attack, speed=S)
