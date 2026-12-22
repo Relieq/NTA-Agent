@@ -118,3 +118,52 @@ def test_a_launch_failure_makes_the_refresh_fail_cleanly(tmp_path, monkeypatch):
     monkeypatch.setattr(bootstrap, "read_account_token", lambda d, *a, **k: "FRESH" + "y" * 40)
     assert bootstrap.make_token_refresher(DM(con, boot_after=10 ** 6), tok, power=power)() is False
     assert con.running is False                                          # nothing left running
+
+
+class FlakyDM(DM):
+    """Booted, then adb goes 'offline' for a few polls (adbd restarting as root)."""
+
+    def __init__(self, console, blip):
+        super().__init__(console)
+        self.blip = set(blip)
+        self.reconnects = 0
+
+    def devices(self):
+        self.polls += 1
+        return [] if self.polls in self.blip or not self.console.running else [self._serial]
+
+    def reconnect_offline(self):
+        self.reconnects += 1
+
+
+def test_ready_means_steady_for_several_polls_not_one():
+    con = Console(running=True)
+    emu = _emu(con, settle_polls=3)
+    dm = FlakyDM(con, blip={2})          # ready, offline, then ready again
+    assert emu.wait_ready(dm) is True
+    assert dm.polls == 5                 # 1 ok, 2 blip, 3-5 three in a row
+
+
+def test_an_offline_device_is_waited_for_and_does_not_use_up_the_tries(tmp_path, monkeypatch):
+    # live 2026-12-22: every command failed with 'device offline' right after boot, the two
+    # tries went in seconds and the agent quit; the second start a minute later worked
+    con = Console(running=False)
+    power = EmulatorPower(_emu(con))
+    dm = FlakyDM(con, blip=set())
+    tok = tmp_path / "t.txt"
+    tok.write_text("SPENT" + "x" * 40)
+    calls = {"n": 0}
+
+    def read(d, *a, **k):
+        raise RuntimeError("adb shell ... failed: adb.exe: device offline")
+
+    def oauth(d, path, **k):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise RuntimeError("adb shell am force-stop failed: adb.exe: device offline")
+        path.write_text("FRESH" + "y" * 40)
+    monkeypatch.setattr(bootstrap, "read_account_token", read)
+    monkeypatch.setattr(bootstrap, "refresh_token_via_app", oauth)
+    assert bootstrap.make_token_refresher(dm, tok, power=power)() is True
+    assert dm.reconnects >= 2 and calls["n"] == 3 and tok.read_text().startswith("FRESH")
+    assert con.running is False

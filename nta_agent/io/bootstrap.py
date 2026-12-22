@@ -135,6 +135,33 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
     ``before_oauth(dm)`` runs just before the OAuth flow (e.g. bring the app up to date)."""
     tried: set[str] = set()
 
+    def _offline(e) -> bool:
+        return "offline" in str(e).lower()
+
+    def _back_online() -> bool:
+        """adb said 'device offline' (adbd restarting right after boot): reconnect and wait
+        until the device is steady again before the next step."""
+        _say("adb offline — reconnecting and waiting for the device")
+        try:
+            dm.reconnect_offline()
+        except Exception:
+            pass
+        if power is not None:
+            try:
+                return bool(power.emu.wait_ready(dm))
+            except Exception:
+                return False
+        import time as _t
+        end = _t.monotonic() + 60
+        while _t.monotonic() < end:
+            try:
+                if dm.serial in dm.devices():
+                    return True
+            except Exception:
+                pass
+            _t.sleep(3)
+        return False
+
     def _refresh() -> bool:
         launched = False
         if power is not None:
@@ -151,8 +178,13 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
             tried.add(current)
             try:
                 game = read_account_token(dm)
-            except Exception:
+            except Exception as e:
                 game = ""
+                if _offline(e) and _back_online():
+                    try:
+                        game = read_account_token(dm)
+                    except Exception:
+                        game = ""
             if game and len(game) >= 32 and game not in tried:
                 tried.add(game)
                 token_path.parent.mkdir(parents=True, exist_ok=True)
@@ -163,15 +195,27 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
                     before_oauth(dm)
                 except Exception as e:
                     _say(f"app update before login failed (going on): {e}")
+                    if _offline(e) and _back_online():
+                        try:
+                            before_oauth(dm)
+                        except Exception as e2:
+                            _say(f"app update before login failed again (going on): {e2}")
             # a freshly booted emulator can open the game slower than the waits allow:
-            # one more try (2026-12-20)
-            for attempt in (1, 2):
+            # one more try (2026-12-20); an 'offline' device is waited for first and
+            # doesn't use a try up (2026-12-22)
+            attempt, recoveries = 0, 0
+            while attempt < 2:
+                attempt += 1
                 try:
                     refresh_token_via_app(dm, token_path, **kwargs)
                     tried.clear()
                     return True
                 except Exception as e:
                     _say(f"OAuth token refresh, try {attempt}/2: {e}")
+                    if _offline(e) and recoveries < 2:
+                        recoveries += 1
+                        if _back_online():
+                            attempt -= 1
             return False
         finally:
             if launched and power is not None:

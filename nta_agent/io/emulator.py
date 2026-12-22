@@ -48,11 +48,13 @@ def _run_console(console: str):
 
 class Emulator:
     def __init__(self, console: str, index: int = 0, runner=None, sleep=time.sleep,
-                 clock=time.monotonic, ready_timeout: float = 240.0, poll: float = 3.0):
+                 clock=time.monotonic, ready_timeout: float = 240.0, poll: float = 3.0,
+                 settle_polls: int = 4):
         self.console, self.index = console, int(index)
         self._run = runner or _run_console(console)
         self._sleep, self._clock = sleep, clock
         self.ready_timeout, self.poll = ready_timeout, poll
+        self.settle_polls = max(int(settle_polls), 1)
 
     def _ld(self, *args, timeout: float = 60) -> str:
         return self._run(list(args), timeout=timeout)
@@ -67,14 +69,21 @@ class Emulator:
         self._ld("quit", "--index", str(self.index))
 
     def wait_ready(self, dm) -> bool:
-        """adb lists the device AND the system finished booting."""
+        """adb lists the device AND the system finished booting — several polls in a row.
+        Right after boot the rooted LDPlayer restarts adbd once and adb goes 'offline' for
+        a few seconds; a single good poll let the token refresh run into that and fail
+        every try (live 2026-12-22: the first start of the day crashed, the second worked)."""
         end = self._clock() + self.ready_timeout
+        good = 0
         while True:
             try:
-                if dm.serial in dm.devices() and dm.shell("getprop sys.boot_completed").strip() == "1":
-                    return True
+                ok = (dm.serial in dm.devices()
+                      and dm.shell("getprop sys.boot_completed").strip() == "1")
             except Exception:
-                pass
+                ok = False
+            good = good + 1 if ok else 0
+            if good >= self.settle_polls:
+                return True
             if self._clock() >= end:
                 return False
             self._sleep(self.poll)
