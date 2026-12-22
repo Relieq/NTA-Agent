@@ -155,3 +155,49 @@ def test_a_pawn_the_server_says_is_gone_is_set_aside_and_the_next_one_revived():
     assert rule.applies(st, acts) is True
     rule.act(acts)
     assert [c[3] for c in acts.cured] == ["d2"]
+
+
+# --- reviving comes first for cereal (user 2026-12-22) ---------------------------------
+
+COSTS = {3101: 274}
+
+
+def test_revive_cereal_is_half_of_recruit_plus_level_ups_at_the_match_price():
+    from nta_agent.execution.injury import revive_cereal
+    # engine updateCureCost: getPawnCost(id, u) for u < lv, halved; 274 x (1+2+4+6) / 2
+    assert revive_cereal({"id": 3101, "lv": 4}, COSTS) == 1781
+    assert revive_cereal({"id": 3101, "lv": 3}, COSTS) == 959
+    assert revive_cereal({"id": 3999, "lv": 2}, COSTS, table_cereal=100) == 150
+
+
+def test_the_next_revive_price_is_known_and_waited_for():
+    rule = ReviveInjured(cost_source=lambda: COSTS)
+    st = _state([{"uid": "x", "id": 3101, "lv": 4}], cereal=1000)
+    assert rule.applies(st, FakeActions([])) is False      # 1781 needed, 1000 on hand
+    assert rule.cereal_need == 1781
+    st = _state([{"uid": "x", "id": 3101, "lv": 4}], cereal=1800)
+    assert rule.applies(st, FakeActions([])) is True
+
+
+def test_no_injured_no_hold():
+    rule = ReviveInjured(cost_source=lambda: COSTS)
+    rule.applies(_state([], cereal=5000), FakeActions([]))
+    assert rule.cereal_need == 0
+
+
+def test_the_composer_waits_while_a_revive_holds_the_cereal():
+    from nta_agent.execution.heuristics import ArmyComposer
+    comp = ArmyComposer(cereal_hold_source=lambda: 1781)
+    comp.pawn_cost_source = lambda: {3305: 323}
+    comp._cfg = lambda: None
+    st = SimpleNamespace(resources=SimpleNamespace(cereal=2000), production={"cereal": 500})
+    plan = {"actions": [{"op": "recruit", "pawn_id": 3305}]}
+    wait = comp._waiting_for_resources(st, plan)
+    assert wait and wait["have"] == 219 and wait["need"] == 323
+
+
+def test_leveling_keeps_the_revive_cereal():
+    from nta_agent.execution.heuristics import Leveling
+    lv = Leveling(cereal_hold_source=lambda: 1781)
+    st = SimpleNamespace(resources=SimpleNamespace(cereal=2000))
+    assert lv._cereal(st) == 219

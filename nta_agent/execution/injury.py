@@ -49,3 +49,21 @@ def revive_target(armies: list[dict], main_index: int, capacity_hint: int = 9,
         k += 1
         name = f"{NEW_ARMY_NAME} {k}"
     return "", name
+
+
+def revive_cereal(pawn: dict, cost_map: dict | None, table_cereal: int = 0) -> int:
+    """Cereal to revive ``pawn`` (engine hospital panel updateCureCost): half of what the
+    pawn cost to recruit and to level up to its level — getPawnCost(id, u) for u < lv,
+    at this match's price (pawnCostMap), books left out. ``table_cereal`` (the recruit
+    cost of the config table) stands in when the match sent no price for the type."""
+    from nta_agent.execution.pawn_cost import cereal_cost
+    pid, lv = int(pawn.get("id", 0) or 0), max(int(pawn.get("lv", 1) or 1), 1)
+    total = 0
+    for u in range(lv):
+        c = cereal_cost(pid, 0, cost_map, u)
+        if not c and table_cereal:
+            from nta_agent.execution.pawn_cost import PAWN_COST_LV_LIST
+            c = table_cereal * PAWN_COST_LV_LIST[min(u, len(PAWN_COST_LV_LIST) - 1)]
+        total += c
+    return total // 2
+
