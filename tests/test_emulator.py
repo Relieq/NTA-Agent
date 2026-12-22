@@ -167,3 +167,44 @@ def test_an_offline_device_is_waited_for_and_does_not_use_up_the_tries(tmp_path,
     assert bootstrap.make_token_refresher(dm, tok, power=power)() is True
     assert dm.reconnects >= 2 and calls["n"] == 3 and tok.read_text().startswith("FRESH")
     assert con.running is False
+
+
+def test_an_emulator_closed_while_starting_is_launched_again_and_stopped_after(tmp_path, monkeypatch):
+    # live 2026-12-22: adb still listed LDPlayer as the player closed it, every command then
+    # said 'offline' and the agent waited ~12 min for a device that was never coming back
+    con = Console(running=True)
+    power = EmulatorPower(_emu(con))
+    dm = DM(con)
+    tok = tmp_path / "t.txt"
+    tok.write_text("SPENT" + "x" * 40)
+
+    def read(d, *a, **k):
+        return "SPENT" + "x" * 40
+
+    closed = {"n": 0}
+
+    def before(d):
+        if closed["n"] == 0:             # the player closes LDPlayer right now
+            closed["n"] += 1
+            con.running = False
+            raise RuntimeError("adb shell dumpsys failed: adb.exe: device offline")
+
+    def oauth(d, path, **k):
+        assert con.running              # it was launched again
+        path.write_text("FRESH" + "y" * 40)
+    monkeypatch.setattr(bootstrap, "read_account_token", read)
+    monkeypatch.setattr(bootstrap, "refresh_token_via_app", oauth)
+    assert bootstrap.make_token_refresher(dm, tok, power=power, before_oauth=before)() is True
+    assert ("launch", "--index", "0") in con.calls
+    assert con.running is False          # we launched it, so we put it back
+
+
+def test_a_running_emulator_offline_is_waited_for_only_briefly():
+    con = Console(running=True)
+    clock = {"t": 0.0}
+    emu = Emulator("ldconsole.exe", index=0, runner=con, sleep=lambda s: clock.update(t=clock["t"] + s),
+                   clock=lambda: clock["t"])
+    power = EmulatorPower(emu)
+    dm = FlakyDM(con, blip=set(range(1, 10_000)))   # never comes back
+    assert power.recover(dm, timeout=60) is False
+    assert clock["t"] <= 63 and ("launch", "--index", "0") not in con.calls
