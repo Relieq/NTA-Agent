@@ -297,3 +297,51 @@ def test_a_lock_is_dropped_at_once_when_a_member_starts_leveling():
     assert ("group_strike_drop", {"cell": RICH, "xy": [RICH % W, RICH // W],
                                   "why": "một đội đang nâng cấp"}) in ev
     assert out is None and r._group_target is None   # two can't take it: farm as usual
+
+
+def _four(monkeypatch=None):
+    """g1-g3 can take RICH together; g4 belongs to the group too but levels at home."""
+    ev = []
+    r = _rule(ev)
+    r.profile.army["group"] = [*GROUP, "g4"]
+    r._dig_stage = lambda cell, members, *_: RICH - 1
+    armies = [_army("g1", RICH - 1), _army("g2", RICH - 2), _army("g3", RICH - 3), _army("g4", EASY)]
+    return ev, r, armies
+
+
+def test_a_lock_survives_the_leveling_of_an_army_it_never_counted_on(tmp_path):
+    # live 2026-12-23: Đội 2 leveled at home, each sweep dropped and re-took the same lock
+    ev, r, armies = _four()
+    r.group_state_path = tmp_path / "g.json"
+    st = _leveling_state("g4-p")
+    for _ in range(3):
+        assert r._group_strike(_cands(), _plans_for(armies[:3]), _predict, Acts(armies), st, set()) == "gather"
+    assert [k for k, _ in ev].count("group_strike") == 1
+    assert "group_strike_drop" not in [k for k, _ in ev]
+    again = _rule([])                          # and across a restart
+    again.group_state_path = r.group_state_path
+    assert again._group_target[0] == RICH and again._group_lock == set(GROUP)
+
+
+def test_the_lock_still_goes_when_an_army_it_counts_on_levels():
+    ev, r, armies = _four()
+    r._group_strike(_cands(), _plans_for(armies[:3]), _predict, Acts(armies), _leveling_state("g4-p"), set())
+    r._group_strike(_cands(), _plans_for(armies[:2]), _predict, Acts(armies),
+                    _leveling_state("g4-p", "g3-p"), set())
+    assert "group_strike_drop" in [k for k, _ in ev]
+
+
+def test_wounded_locked_armies_heal_instead_of_waiting_for_one_not_coming():
+    ev, r, armies = _four()
+    st = _leveling_state("g4-p")
+    r._group_strike(_cands(), _plans_for(armies[:3]), _predict, Acts(armies), st, set())
+    for a in armies[:3]:
+        a["index"] = RICH - 1
+        a["pawns"][0]["hp"] = {0: 10, 1: 100}
+
+    def predict(plan):
+        full = all(p["hp"][0] == 100
+                   for a in plan.armies for p in a["pawns"])
+        return SimpleNamespace(win=len(plan.armies) >= 3 and full, loss_percent=0.0, pawn_survival=[])
+    assert r._group_strike(_cands(), _plans_for(armies[:3]), predict, Acts(armies), st, set()) == "wait"
+    assert "dig_heal_wait" in [k for k, _ in ev]

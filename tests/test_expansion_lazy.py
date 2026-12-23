@@ -73,6 +73,14 @@ def test_same_pick_as_simulating_everything(mode, seed, monkeypatch):
     new = rule._expansion_select(cands, plans_for, predict, mode)
     assert (old and (old.target, old.label)) == (new and (new.target, new.label))
     assert len(sims) <= n_old
+    # nearest first, with the armies standing on fixed cells: same pick again
+    spots = {"a": 1003, "b": 1019}
+    fixed = lambda i: [Plan(armies=[{"uid": u, "index": at}], target=i, label=u, prediction=None)
+                       for u, at in spots.items()]
+    old = _old_pick(rule, cands, fixed, predict, mode, values, 10)
+    sims.clear()
+    new = rule._expansion_select(cands, fixed, predict, mode, starts=set(spots.values()))
+    assert (old and (old.target, old.label)) == (new and (new.target, new.label))
 
 
 def test_poor_cells_are_not_simulated_once_a_rich_one_wins(monkeypatch):
@@ -97,3 +105,45 @@ def test_poor_cells_are_not_simulated_once_a_rich_one_wins(monkeypatch):
     rule._plan_dist = lambda plan: 0
     assert rule._expansion_select(poor + [rich], plans_for, predict, "octopus").target == 1
     assert sims == [1]
+
+
+def _line_rule(monkeypatch, value):
+    import nta_agent.execution.expansion as exp
+    monkeypatch.setattr(exp, "land_value", lambda cfg, lid: value[lid])
+    prof = SimpleNamespace(occupy={"expansion": "octopus", "max_loss": 0},
+                           army={"group": [], "presets": {}, "active": ""})
+    rule = OccupyCell(profile=prof)
+    rule._config = lambda: Cfg(value)
+    rule._chest_pays = lambda c, cfg: False
+    rule._plan_dist = lambda plan: abs(plan.armies[0]["index"] - plan.target)
+    return rule
+
+
+def _one_army(at):
+    return lambda i: [Plan(armies=[{"uid": "A", "index": at}], target=i, label="x", prediction=None)]
+
+
+def test_equally_rich_cells_are_tried_nearest_first(monkeypatch):
+    rule = _line_rule(monkeypatch, {1: 3})
+    cands = [SimpleNamespace(index=100 + k, land_id=1, owned_neighbors=1) for k in range(60, 0, -1)]
+    sims = []
+
+    def predict(plan):
+        sims.append(plan.target)
+        return SimpleNamespace(win=plan.target >= 103, loss_percent=0)
+    assert rule._expansion_select(cands, _one_army(100), predict, "octopus", starts={100}).target == 103
+    assert sims == [101, 102, 103]
+
+
+def test_a_richer_cell_further_away_still_comes_first(monkeypatch):
+    rule = _line_rule(monkeypatch, {1: 3, 4: 10})
+    near = [SimpleNamespace(index=101 + k, land_id=1, owned_neighbors=1) for k in range(10)]
+    far = SimpleNamespace(index=190, land_id=4, owned_neighbors=1)
+    sims = []
+
+    def predict(plan):
+        sims.append(plan.target)
+        return SimpleNamespace(win=True, loss_percent=0)
+    assert rule._expansion_select([*near, far], _one_army(100), predict, "octopus",
+                                  starts={100}).target == 190
+    assert sims == [190]
