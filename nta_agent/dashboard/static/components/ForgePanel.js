@@ -1,4 +1,5 @@
 import { getJSON, postJSON, usePolling } from "../api.js";
+import { dur, resName } from "../words.js";
 const { ref, computed } = window.Vue;
 // Recast (rèn lại) panel, compact: one summary row per equip (click to edit), a
 // filter bar (group + search, remembered), and an editor listing only the WISHED
@@ -67,18 +68,26 @@ export default {
   const missed=(e,key)=> (e.unmet||[]).includes(key);
   const need=(e)=> e.exclusive ? 2 : 1;
   const status=(e)=>{
-   if(!e.target) return {k:"none", t:"chưa đặt", c:"var(--muted, #8b949e)"};
-   if(e.met) return {k:"met", t:"✅ đã đạt", c:"#199e70"};
-   if(v.value.busy && v.value.busy_craft) return {k:"active", t:"⏸ chờ món mới chế tạo xong", c:"#d29922"};
-   if(v.value.recast_held) return {k:"active", t:"⏸ nhường tài nguyên cho món mới", c:"#d29922"};
-   if(e.exclusive && !e.pool_known) return {k:"active", t:"⏸ chưa biết danh sách hiệu ứng trận này", c:"#d29922"};
-   if(e.blocked) return {k:"active", t:"⛔ "+e.blocked, c:"#da3633"};
-   if(v.value.smelting) return {k:"active", t:"⏸ đang dung luyện", c:"#d29922"};
+   if(!e.target) return {k:"none", t:"Chưa đặt mục tiêu", c:"mu"};
+   if(e.met) return {k:"met", t:"Đã đạt", c:"good"};
+   if(v.value.busy && v.value.busy_craft) return {k:"active", t:"Chờ món mới chế tạo xong", c:"warn"};
+   if(v.value.recast_held) return {k:"active", t:"Nhường tài nguyên cho món mới", c:"warn"};
+   if(e.exclusive && !e.pool_known) return {k:"active", t:"Chưa biết danh sách hiệu ứng trận này", c:"warn"};
+   if(e.blocked) return {k:"active", t:"Bị chặn: "+e.blocked, c:"bad"};
+   if(v.value.smelting) return {k:"active", t:"Chờ dung luyện xong", c:"warn"};
    if(e.fixator_per_recast && (e.target.fixator_budget||0) < e.fixator_per_recast)
-    return {k:"active", t:"⛔ hết ngân sách máy cố định", c:"#da3633"};
-   if(!e.next_free && e.target.budget < e.iron_cost) return {k:"active", t:"⛔ hết ngân sách sắt", c:"#da3633"};
-   return {k:"active", t:"🔁 đang rèn"+(e.next_free?" · lần tới miễn phí":""), c:"#58a6ff"};
+    return {k:"active", t:"Hết ngân sách máy cố định", c:"bad"};
+   if(!e.next_free && e.target.budget < e.iron_cost) return {k:"active", t:"Hết ngân sách sắt", c:"bad"};
+   return {k:"active", t:"Đang rèn"+(e.next_free ? ", lần tới miễn phí" : ""), c:"good"};
   };
+  const curText=(e,p)=>!p.current ? "Hiện chưa có" : "Hiện: "+[p.value_range.length ? p.current.value+p.suffix : "", p.odds_range.length ? p.current.odds+"%" : ""].filter(Boolean).join(", ")+(smelted(e,p.type) ? " (dung luyện)" : "");
+  // what the smithy is busy with, and what new items wait for
+  const news=computed(()=>{ const x=v.value, out=[];
+   if(x.busy&&x.busy_craft) out.push("Đang chế tạo món mới "+(x.busy_name||"")+(x.busy.surplusTime ? ", còn "+dur(x.busy.surplusTime/1000) : "")+". Vòng rèn lại chờ món này xong vì game chỉ rèn một món một lúc.");
+   else if(x.busy) out.push("Tiệm Rèn đang rèn lại một món.");
+   if(x.smelting) out.push("Tiệm Rèn đang dung luyện.");
+   (x.craft_waiting||[]).forEach(w=>out.push("Chờ chế tạo "+w.name+", thiếu "+Object.entries(w.missing||{}).map(([k,n])=>n+" "+resName(k)).join(", ")+(w.yield_builds ? ". Đang tạm dừng xây dựng để dành tài nguyên cho món này." : ".")));
+   if(x.recast_held) out.push("Vòng rèn lại tạm dừng để nhường tài nguyên cho món mới."); return out; });
   const smelted=(e,t)=> (e.effects||[]).some(x=>x.type===t && x.smelted);
   const randomLines=(e)=> (e.effects||[]).filter(x=>!x.smelted);
   const smeltLines=(e)=> (e.effects||[]).filter(x=>x.smelted);
@@ -99,83 +108,33 @@ export default {
   const count=(g)=> (v.value.equips||[]).filter(e=>{ const k=status(e).k;
    return g==="all"||(g==="excl"?e.exclusive:g==="common"?!e.exclusive:k===g); }).length;
   const toggle=(e)=>{ open.value={...open.value,[e.uid]:!open.value[e.uid]}; };
-  return { v, draft, save, remove, status, missed, msg, outOf, bad, smelted, help, filter, saveFilter,
+  return { v, news, curText, draft, save, remove, status, missed, msg, outOf, bad, smelted, help, filter, saveFilter,
            GROUPS, shown, count, open, toggle, wished, addable, addWish, dropWish, randomLines, smeltLines, need };
  },
- template:`<div class="card full">
-  <div style="display:flex;align-items:center;gap:8px"><h2 style="margin:0">Rèn lại trang bị</h2>
-   <button @click="help=!help" title="Cách agent rèn lại" style="padding:0 7px">?</button>
-   <span class="muted" style="font-size:12px;margin-left:auto">Sắt <b>{{ v.iron }}</b> · Máy cố định <b>{{ v.fixator }}</b>
-    <span v-if="v.busy"> · ⏳ đang rèn</span><span v-if="v.smelting" style="color:#d29922"> · ⏳ đang dung luyện</span></span></div>
-  <div v-if="v.busy && v.busy_craft" style="font-size:12px;margin:6px 0;color:#d29922">
-   🔨 Đang chế tạo món mới <b>{{ v.busy_name || "?" }}</b>
-   <span v-if="v.busy.surplusTime"> (còn ~{{ Math.ceil(v.busy.surplusTime/60000) }} phút)</span>
-   <span class="muted"> · vòng rèn lại chờ món này xong — game chỉ rèn một món một lúc</span></div>
-  <div v-if="(v.craft_waiting||[]).length" style="font-size:12px;margin:6px 0;color:#d29922">
-   ⏳ Chờ chế tạo:
-   <span v-for="(w,i) in v.craft_waiting" :key="w.uid">{{ i ? " · " : "" }}<b>{{ w.name }}</b> thiếu
-    {{ Object.entries(w.missing||{}).map(([k,n])=>n+" "+({timber:"gỗ",stone:"đá",iron:"sắt",cereal:"lương",gold:"vàng"}[k]||k)).join(", ") }}
-    <span v-if="w.yield_builds" class="muted">(đang tạm dừng xây dựng để dành tài nguyên cho món này)</span></span>
-   <span v-if="v.recast_held" class="muted"> · ⏸ vòng rèn lại tạm dừng để nhường tài nguyên cho món mới</span></div>
-  <div v-if="help" class="muted" style="font-size:12px;margin:6px 0">
-   Chọn các <b>hiệu ứng mong muốn</b> và mức tối thiểu (giá trị / tỉ lệ). Agent dừng khi <b>mọi hàng ngẫu nhiên</b> của món
-   (2 hàng với món chuyên dụng, 1 hàng với món thường) đều là hiệu ứng trong danh sách và đạt mức — hiệu ứng nào cũng được.
-   Hàng <b>dung luyện</b> cố định, không tính. Món chuyên dụng: danh sách hiệu ứng là của <b>trận này</b>; hàng mong muốn
-   đầu tiên đạt mức được <b>khoá</b> 🔒 rồi mỗi lần rèn hàng còn lại tốn <b>máy cố định</b> (1 + 1 cho mỗi hàng dung luyện
-   thuộc danh sách), trong ngân sách riêng của món. Không khôi phục chỉ số cũ.</div>
-  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0">
-   <button v-for="g in GROUPS" :key="g[0]" @click="filter.g=g[0];saveFilter()"
-    :style="filter.g===g[0] ? {borderColor:'#58a6ff',color:'#58a6ff'} : {}">{{ g[1] }} <span class="muted">{{ count(g[0]) }}</span></button>
-   <input v-model="filter.q" @input="saveFilter()" placeholder="Tìm tên / hiệu ứng…" style="flex:1;min-width:140px"></div>
-  <span v-if="!v.equips.length" class="muted">Chưa có trang bị nào (cần mở khoá + chế tạo trước).</span>
-  <span v-else-if="!shown.length" class="muted">Không có món nào khớp bộ lọc.</span>
-  <div v-for="e in shown" :key="e.uid" style="border-top:1px solid var(--border, #30363d);padding:5px 0">
-   <div @click="toggle(e)" style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;cursor:pointer">
-    <span class="muted" style="width:10px">{{ open[e.uid] ? "▾" : "▸" }}</span>
-    <b>{{ e.name }}</b>
-    <span v-if="e.exclusive" style="font-size:11px;padding:0 6px;border-radius:8px;border:1px solid #a371f7;color:#a371f7">chuyên dụng · {{ e.pawn_name || e.pawn_id }}</span>
-    <span :style="{color:status(e).c,fontSize:'12px'}">{{ status(e).t }}</span>
-    <span v-if="e.target" class="muted" style="font-size:12px;margin-left:auto">còn {{ e.target.budget }} sắt<span v-if="e.exclusive"> · {{ e.target.fixator_budget||0 }} máy cố định</span></span></div>
-   <div style="font-size:12px;margin-left:18px;display:flex;flex-direction:column;gap:1px">
-    <span v-for="(x,i) in randomLines(e)" :key="'r'+i" :title="x.text"
-     style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">
-     <span v-if="e.lock_effect===x.type" title="hàng đã khoá">🔒 </span>{{ x.text }}</span>
-    <span v-for="(x,i) in smeltLines(e)" :key="'s'+i" :title="x.text" class="muted"
-     style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">⧉ {{ x.text }} (dung luyện)</span></div>
-   <div v-if="open[e.uid]" style="margin:6px 0 4px 18px;padding:6px;border:1px dashed var(--border, #30363d);border-radius:6px">
-    <div v-if="e.exclusive && !e.pool_known" class="muted" style="font-size:12px">Chưa lấy được danh sách hiệu ứng random của trận này (agent tự lấy khi chạy).</div>
-    <div class="muted" style="font-size:12px;margin-bottom:4px">Hiệu ứng mong muốn — dừng khi đủ {{ need(e) }} hàng ngẫu nhiên thuộc danh sách và đạt mức
-     <span v-if="e.exclusive && e.fixator_per_recast"> · {{ e.fixator_per_recast }} máy cố định/lần rèn</span></div>
-    <table style="font-size:12px;border-collapse:collapse;width:100%">
-     <tr v-for="p in wished(e)" :key="p.type">
-      <td style="padding-right:8px;max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" :title="p.label">
-       {{ p.label }}<span v-if="e.lock_effect===p.type"> 🔒</span></td>
-      <td style="padding-right:8px;white-space:nowrap">
-       <span v-if="p.current"><template v-if="p.value_range.length">{{ p.current.value }}{{ p.suffix }}</template><span v-if="p.odds_range.length">{{ p.value_range.length ? " · " : "" }}{{ p.current.odds }}%</span><span v-if="smelted(e,p.type)" class="muted"> (dung luyện)</span></span>
-       <span v-else class="muted">chưa có</span></td>
-      <td style="padding-right:8px;white-space:nowrap"><template v-if="p.value_range.length">≥
-       <input type="number" style="width:60px" :min="p.value_range[0]" :max="p.value_range[1]"
-        :placeholder="p.value_range.join('–')" v-model="draft(e).mins[p.type+'.value']"
-        :style="outOf(draft(e).mins[p.type+'.value'],p.value_range) ? {borderColor:'#da3633',color:'#da3633'} : {}">{{ p.suffix }}
-       <span v-if="missed(e,p.type+'.value')" style="color:#da3633">✗</span></template></td>
-      <td style="white-space:nowrap"><template v-if="p.odds_range.length">≥
-       <input type="number" style="width:52px" :min="p.odds_range[0]" :max="p.odds_range[1]"
-        :placeholder="p.odds_range.join('–')" v-model="draft(e).mins[p.type+'.odds']"
-        :style="outOf(draft(e).mins[p.type+'.odds'],p.odds_range) ? {borderColor:'#da3633',color:'#da3633'} : {}">%
-       <span v-if="missed(e,p.type+'.odds')" style="color:#da3633">✗</span></template></td>
-      <td><button @click="dropWish(e,p.type)" title="Bỏ khỏi danh sách" style="padding:0 6px">×</button></td>
-     </tr></table>
-    <div v-if="addable(e).length" style="margin-top:4px">
-     <select v-model="draft(e).add" @change="addWish(e)" style="max-width:100%;background:var(--panel, #161b22);color:inherit;border:1px solid var(--border, #30363d)">
-      <option value="">＋ Thêm hiệu ứng mong muốn…</option>
-      <option v-for="p in addable(e)" :key="p.type" :value="String(p.type)">{{ p.label }}</option></select></div>
-    <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;font-size:13px">
-     <label>Ngân sách <input type="number" min="0" style="width:64px" v-model="draft(e).budget"> sắt</label>
-     <label v-if="e.exclusive"><input type="number" min="0" style="width:52px" v-model="draft(e).fixator_budget"> máy cố định</label>
-     <button @click="save(e)" :disabled="bad(e).length>0 || !draft(e).wish.length">{{ e.target ? "Cập nhật" : "Rèn lại món này" }}</button>
-     <button v-if="e.target" @click="remove(e)">Bỏ</button></div>
-   </div>
-  </div>
-  <div v-if="msg" style="margin-top:6px;font-size:12px" :style="{color: msg.startsWith('Đã')?'#199e70':'#da3633'}">{{ msg }}</div>
- </div>`
+ template:`<section class="pn"><div class="row apart"><h2>Rèn lại trang bị</h2><button class="sm" @click="help=!help" :aria-expanded="help">Agent rèn lại thế nào?</button></div>
+  <p v-if="help" class="mu" style="margin-top:10px">Chọn các hiệu ứng mong muốn và mức tối thiểu. Agent dừng khi mọi dòng ngẫu nhiên của món (2 dòng với món chuyên dụng, 1 dòng với món thường) đều nằm trong danh sách và đạt mức. Dòng dung luyện cố định nên không tính. Với món chuyên dụng, dòng đạt mức đầu tiên được khóa, sau đó mỗi lần rèn dòng còn lại tốn máy cố định trong ngân sách của món. Không khôi phục được chỉ số cũ.</p>
+  <div v-for="t in news" :key="t" class="note" style="margin:14px 0 0">{{ t }}</div>
+  <div class="row tight" style="margin-top:14px"><button v-for="g in GROUPS" :key="g[0]" class="sm" :class="{sel:filter.g===g[0]}" :aria-pressed="filter.g===g[0]" @click="filter.g=g[0];saveFilter()">{{ g[1] }} ({{ count(g[0]) }})</button>
+   <input type="text" v-model="filter.q" @input="saveFilter()" placeholder="Tìm tên hoặc hiệu ứng" aria-label="Tìm trang bị" style="flex:1 1 180px;min-height:36px"></div>
+  <p v-if="msg" role="status" :class="msg.startsWith('Đã')?'good':'bad'" style="margin-top:12px">{{ msg }}</p>
+  <div style="margin-top:14px"><p v-if="!v.equips.length" class="mu li">Chưa có trang bị nào, cần mở khóa và chế tạo trước.</p><p v-else-if="!shown.length" class="mu li">Không có món nào khớp bộ lọc.</p>
+   <div v-for="e in shown" :key="e.uid" class="li">
+    <div class="row apart" style="align-items:flex-start"><div style="flex:1 1 300px"><b>{{ e.name }}</b> <span v-if="e.exclusive" class="tag">Chuyên dụng, {{ e.pawn_name||e.pawn_id }}</span> <span style="font-size:14px" :class="status(e).c">{{ status(e).t }}</span>
+      <div v-for="(x,i) in randomLines(e)" :key="'r'+i" style="margin-top:4px">{{ x.text }}<span v-if="e.lock_effect===x.type" class="mu"> (đã khóa)</span></div>
+      <div v-for="(x,i) in smeltLines(e)" :key="'s'+i" class="mu" style="margin-top:4px">{{ x.text }} (dung luyện)</div></div>
+     <div style="text-align:right"><button class="sm" @click="toggle(e)" :aria-expanded="!!open[e.uid]">{{ open[e.uid] ? "Đóng" : e.target ? "Sửa mục tiêu" : "Đặt mục tiêu" }}</button>
+      <div v-if="e.target" class="mu">còn {{ e.target.budget }} sắt<template v-if="e.exclusive">, {{ e.target.fixator_budget||0 }} máy cố định</template></div></div></div>
+    <div v-if="open[e.uid]" class="inset col" style="margin-top:12px">
+     <p><b>Dòng chỉ số mong muốn</b><br><span class="mu">Dừng khi đủ {{ need(e) }} dòng ngẫu nhiên nằm trong danh sách và đạt mức.<template v-if="e.exclusive && !e.pool_known"> Chưa lấy được danh sách hiệu ứng của trận này, agent tự lấy khi chạy.</template></span></p>
+     <div v-for="p in wished(e)" :key="p.type" class="end" style="padding-top:12px"><div>{{ p.label }}</div>
+      <div class="row" style="margin-top:8px"><span class="mu" style="flex:0 0 180px">{{ curText(e,p) }}</span>
+       <label v-if="p.value_range.length" class="row" style="gap:6px">Giá trị từ <input type="number" :min="p.value_range[0]" :max="p.value_range[1]" :placeholder="p.value_range.join('–')" v-model="draft(e).mins[p.type+'.value']" :class="{off:outOf(draft(e).mins[p.type+'.value'],p.value_range)}" style="width:104px;min-height:40px">{{ p.suffix }}<span v-if="missed(e,p.type+'.value')" class="bad">chưa đạt</span></label>
+       <label v-if="p.odds_range.length" class="row" style="gap:6px">Tỉ lệ từ <input type="number" :min="p.odds_range[0]" :max="p.odds_range[1]" :placeholder="p.odds_range.join('–')" v-model="draft(e).mins[p.type+'.odds']" :class="{off:outOf(draft(e).mins[p.type+'.odds'],p.odds_range)}" style="width:104px;min-height:40px">%<span v-if="missed(e,p.type+'.odds')" class="bad">chưa đạt</span></label>
+       <button class="sm" @click="dropWish(e,p.type)" :aria-label="'Bỏ '+p.label">Bỏ dòng này</button></div>
+      <p class="mu" style="margin-top:4px" :class="{bad:bad(e).includes(p.label)}">Rèn ra được<template v-if="p.value_range.length"> giá trị {{ p.value_range.join(" đến ") }}{{ p.suffix }}</template><template v-if="p.odds_range.length">{{ p.value_range.length ? "," : "" }} tỉ lệ {{ p.odds_range.join(" đến ") }}%</template>.</p></div>
+     <label v-if="addable(e).length" class="col" style="gap:6px">Thêm hiệu ứng mong muốn<select v-model="draft(e).add" @change="addWish(e)" style="width:100%"><option value="">Chọn hiệu ứng</option><option v-for="p in addable(e)" :key="p.type" :value="String(p.type)">{{ p.label }}</option></select></label>
+     <div class="row end" style="padding-top:14px;gap:12px 20px"><label class="row tight">Ngân sách <input type="number" min="0" v-model="draft(e).budget" style="width:88px"> sắt</label>
+      <label v-if="e.exclusive" class="row tight"><input type="number" min="0" v-model="draft(e).fixator_budget" style="width:80px"> máy cố định</label>
+      <span class="mu">{{ e.next_free ? "Lần tới miễn phí" : "Mỗi lần "+(e.iron_cost||"?")+" sắt" }}<template v-if="e.exclusive && e.fixator_per_recast"> và {{ e.fixator_per_recast }} máy cố định</template></span></div>
+     <div class="row"><button class="go" @click="save(e)" :disabled="bad(e).length>0 || !draft(e).wish.length">{{ e.target ? "Cập nhật mục tiêu" : "Rèn lại món này" }}</button><button v-if="e.target" @click="remove(e)">Bỏ mục tiêu này</button></div></div></div></div></section>`
 };

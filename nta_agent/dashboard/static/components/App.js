@@ -1,65 +1,56 @@
-import StatusHeader from "./StatusHeader.js";
-import Sidebar from "./Sidebar.js";
-import ResourcePanel from "./ResourcePanel.js";
+import AppHeader from "./AppHeader.js";
+import Banners from "./Banners.js";
+import OverviewPage from "./OverviewPage.js";
+import ArmyPage from "./ArmyPage.js";
+import TerritoryPanel from "./TerritoryPanel.js";
+import BuildOrderPanel from "./BuildOrderPanel.js";
 import CityPanel from "./CityPanel.js";
-import MiscPanel from "./MiscPanel.js";
-import ArmiesPanel from "./ArmiesPanel.js";
-import DecisionsPanel from "./DecisionsPanel.js";
-import EquipmentPanel from "./EquipmentPanel.js";
 import ForgePanel from "./ForgePanel.js";
 import SmeltPanel from "./SmeltPanel.js";
-import TerritoryPanel from "./TerritoryPanel.js";
-import FortsPanel from "./FortsPanel.js";
-import BuildOrderPanel from "./BuildOrderPanel.js";
+import EquipmentPanel from "./EquipmentPanel.js";
 import BrainChatPanel from "./BrainChatPanel.js";
-import EventsPanel from "./EventsPanel.js";
 import IntelPanel from "./IntelPanel.js";
-import LevelingConfigPanel from "./LevelingConfigPanel.js";
-import FarmGroupPanel from "./FarmGroupPanel.js";
-import LearningPanel from "./LearningPanel.js";
-import SetupPanel from "./SetupPanel.js";
+import EventsPanel from "./EventsPanel.js";
 import SettingsPanel from "./SettingsPanel.js";
+import SetupPanel from "./SetupPanel.js";
 import { getJSON } from "../api.js";
+import { live, start } from "../live.js";
+import { num } from "../words.js";
 const { ref, onMounted } = window.Vue;
 const TABS=[
- {id:"overview", label:"Tổng quan", icon:"▦"},
- {id:"army",     label:"Quân đội",  icon:"⚔"},
- {id:"territory",label:"Lãnh thổ",  icon:"🗺"},
- {id:"intel",    label:"Cố vấn",    icon:"🧭"},
- {id:"build",    label:"Xây dựng & Chiến thuật", icon:"🛠"},
- {id:"log",      label:"Nhật ký",   icon:"📜"},
- {id:"setup",    label:"Thiết lập & Cài đặt", icon:"⚙"},
+ {id:"overview", label:"Tổng quan"}, {id:"army", label:"Quân đội"}, {id:"territory", label:"Lãnh thổ"},
+ {id:"build", label:"Xây dựng"}, {id:"gear", label:"Trang bị"}, {id:"chat", label:"Ra lệnh"},
+ {id:"advice", label:"Cố vấn"}, {id:"log", label:"Nhật ký"}, {id:"settings", label:"Cài đặt"},
 ];
-function loadTab(){ try{ return localStorage.getItem("nta.tab")||"overview"; }catch(e){ return "overview"; } }
+const OLD={intel:"advice", setup:"settings"};   // tab ids of the previous layout
+function loadTab(){ try{ const t=localStorage.getItem("nta.tab"), id=OLD[t]||t;
+ return TABS.some(x=>x.id===id) ? id : "overview"; }catch(e){ return "overview"; } }
 export default {
- components:{ StatusHeader, Sidebar, ResourcePanel, CityPanel, MiscPanel, ArmiesPanel,
-  DecisionsPanel, EquipmentPanel, ForgePanel, SmeltPanel, TerritoryPanel, FortsPanel, BuildOrderPanel, BrainChatPanel, EventsPanel, IntelPanel, LevelingConfigPanel, FarmGroupPanel, LearningPanel, SetupPanel, SettingsPanel },
+ components:{ AppHeader, Banners, OverviewPage, ArmyPage, TerritoryPanel,
+  BuildOrderPanel, CityPanel, ForgePanel, SmeltPanel, EquipmentPanel, BrainChatPanel, IntelPanel, EventsPanel, SettingsPanel, SetupPanel },
  setup(){
-  const activeTab=ref(loadTab());
-  function select(id){ activeTab.value=id; try{ localStorage.setItem("nta.tab", id); }catch(e){} }
-  // Packaged app, first run: land on Setup until every step passes.
+  const activeTab=ref(loadTab()), firstRun=ref(false);
+  function select(id){ activeTab.value=id; try{ localStorage.setItem("nta.tab", id); }catch(e){} window.scrollTo(0,0); }
+  start();
+  // Packaged app, first run: land on the setup steps until every one passes.
   onMounted(async ()=>{ const s=await getJSON("/api/setup");
-   if(s && s.packaged && !s.ready) activeTab.value="setup"; });
-  return { TABS, activeTab, select };
+   if(s && s.packaged && !s.ready){ firstRun.value=true; activeTab.value="settings"; }; });
+  return { TABS, firstRun, activeTab, select, live, num };
  },
- template:`<div><StatusHeader/>
-  <div class="shell">
-   <Sidebar :tabs="TABS" :active="activeTab" @select="select"/>
-   <main class="content">
-    <div v-if="activeTab==='overview'" class="grid">
-     <ResourcePanel/><CityPanel/><MiscPanel/></div>
-    <div v-if="activeTab==='army'" class="grid">
-     <ArmiesPanel/><FarmGroupPanel/><LevelingConfigPanel/><DecisionsPanel/><EquipmentPanel/><ForgePanel/><SmeltPanel/></div>
-    <div v-show="activeTab==='territory'" class="grid">
-     <TerritoryPanel/><FortsPanel/></div>
-    <div v-if="activeTab==='intel'" class="grid">
-     <IntelPanel/><LearningPanel/></div>
-    <div v-if="activeTab==='build'" class="grid">
-     <BuildOrderPanel/><BrainChatPanel/></div>
-    <div v-if="activeTab==='log'" class="grid">
-     <EventsPanel/></div>
-    <div v-if="activeTab==='setup'" class="grid">
-     <SetupPanel/><SettingsPanel/></div>
-   </main>
-  </div></div>`
+ template:`<div><AppHeader :tabs="TABS" :active="activeTab" @select="select"/>
+  <main class="wrap" :class="{full:activeTab==='territory'}">
+   <Banners/>
+   <OverviewPage v-if="activeTab==='overview'" @go="select"/>
+   <ArmyPage v-if="activeTab==='army'"/>
+   <div v-show="activeTab==='territory'"><TerritoryPanel/></div>
+   <div v-if="activeTab==='build'" class="col big"><h1>Xây dựng</h1>
+    <div class="two"><BuildOrderPanel/><CityPanel/></div></div>
+   <div v-if="activeTab==='gear'" class="col big">
+    <div class="row apart"><h1>Trang bị</h1><span v-if="live.state" class="lead"><b>{{ num(live.state.resources.iron) }}</b> <span class="mu">sắt</span>, <b>{{ num(live.state.resources.fixator) }}</b> <span class="mu">máy cố định</span></span></div>
+    <div class="split"><ForgePanel class="wide"/><div class="col big side"><SmeltPanel/><EquipmentPanel/></div></div></div>
+   <div v-show="activeTab==='chat'" class="col big"><h1>Ra lệnh</h1><BrainChatPanel/></div>
+   <IntelPanel v-if="activeTab==='advice'" @go="select"/>
+   <EventsPanel v-if="activeTab==='log'"/>
+   <div v-if="activeTab==='settings'" class="col big"><h1>Cài đặt</h1><SetupPanel v-if="firstRun"/><SettingsPanel :setup="!firstRun"/></div>
+  </main></div>`
 };

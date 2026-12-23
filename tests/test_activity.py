@@ -125,3 +125,26 @@ def test_land_view_encodes_kind_and_level(tmp_path):
     v = server.read_land_view(cfg, world)
     at = lambda x, y: v["t"][(y - v["y0"]) * (v["x1"] - v["x0"] + 1) + x - v["x0"]]
     assert [at(x, 300) for x in (300, 301, 302, 303)] == ["A", "N", ".", "0"]
+
+
+def test_tail_events_can_leave_out_routine_kinds(tmp_path):
+    from nta_agent.dashboard.data import tail_events
+    log = tmp_path / "events.jsonl"
+    log.write_text("".join(json.dumps({"kind": k, "i": i}) + "\n"
+                           for i, k in enumerate(["a", "tick", "b", "tick", "tick", "c", "tick"])))
+    assert [e["kind"] for e in tail_events(log, 2)] == ["c", "tick"]
+    assert [e["kind"] for e in tail_events(log, 2, ["tick"])] == ["b", "c"]
+    assert tail_events(log, 0) == [] and tail_events(log, 0, ["tick"]) == []
+
+
+def test_tail_events_reads_only_the_end_of_a_big_log(tmp_path):
+    from nta_agent.dashboard import data
+    log = tmp_path / "events.jsonl"
+    rows = [json.dumps({"kind": "k", "i": i, "t": "Đội " + "ệ" * 400}, ensure_ascii=False) for i in range(1500)]
+    log.write_bytes(("\n".join(rows) + "\n{bad").encode("utf-8"))      # many blocks, a half-written end
+    got = data.tail_events(log, 700)
+    assert [e["i"] for e in got] == list(range(800, 1500)) and got[0]["t"].endswith("ệ")
+    assert len(data.tail_events(log, 5000)) == 1500
+    with open(log, "rb") as f:
+        next(data._lines_from_end(f, data.TAIL_MAX))
+        assert f.tell() == log.stat().st_size                 # one block read, from the end

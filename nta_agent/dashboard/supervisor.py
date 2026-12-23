@@ -73,7 +73,7 @@ class AgentSupervisor:
             from nta_agent.setup import steps
             if not steps.ready():
                 return {**self._status(),
-                        "error": "Chưa hoàn tất Thiết lập — mở tab Thiết lập."}
+                        "error": "Chưa hoàn tất Thiết lập — mở tab Cài đặt."}
             reset(self.cfg.control_path)
             # No console window: the packaged dashboard itself runs windowless.
             flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW

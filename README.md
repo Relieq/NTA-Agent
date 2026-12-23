@@ -22,7 +22,7 @@ không cần mở giả lập khi chạy hằng ngày. Mọi quyết định m�
 > Bạn tự chịu trách nhiệm khi dùng.
 >
 > ⚠ **Một phiên duy nhất:** khi agent chạy, game trong giả lập/điện thoại sẽ bị đăng xuất
-> (và ngược lại). Muốn tự chơi thì bấm **⏹ Stop** trước.
+> (và ngược lại). Muốn tự chơi thì bấm **Dừng** trước.
 
 ---
 
@@ -105,7 +105,7 @@ gì** (không tiêu ingot, không xem quảng cáo):
 - **Vàng miễn phí** và **token chiến miễn phí** của cửa hàng, khi hết thời gian chờ.
 - **Gói tân thủ:** từng ngày đến hạn (nếu bạn có gói).
 
-Lịch nhận lưu trong `run\free_rewards.json` và hiện ở tab Tổng quan (dòng **🎁 Phần thưởng miễn phí**).
+Lịch nhận lưu trong `run\free_rewards.json` và hiện ở tab Tổng quan (khung **Phần thưởng và nhiệm vụ**).
 
 ### 🧭 Cố vấn và cảnh báo
 <img src="docs/images/advisor.png" alt="Cố vấn" width="760">
@@ -128,8 +128,8 @@ Mỗi bước tự kiểm tra và hiện cách sửa nếu lỗi. Không cần c
 3. Chạy **`NTA-Agent.exe`**. Trình duyệt sẽ mở bảng điều khiển tại `http://127.0.0.1:8787`.
    - Nếu Windows SmartScreen chặn: bấm **More info → Run anyway** (app chưa được ký số).
    - Nếu phần mềm diệt virus chặn `NTA-Agent.exe`: dùng **`NTA-Agent.bat`**, hai file làm y hệt nhau.
-4. Lần đầu, bảng điều khiển mở tab **Thiết lập & Cài đặt**. Làm theo 7 bước bên dưới.
-   Nút **▶ Start** bị khoá cho tới khi cả 7 bước đều ✅.
+4. Lần đầu, bảng điều khiển mở tab **Cài đặt**. Làm theo 7 bước bên dưới.
+   Nút **Bật** bị khoá cho tới khi cả 7 bước đều ✅.
 
 ## Chuẩn bị trước
 
@@ -143,7 +143,7 @@ Mỗi bước tự kiểm tra và hiện cách sửa nếu lỗi. Không cần c
 
 ## Các bước thiết lập
 
-Ở tab **Thiết lập & Cài đặt**, bấm **▶ Chạy tất cả** hoặc chạy từng bước. Bước nào ❌ sẽ
+Ở tab **Cài đặt**, bấm **Chạy tất cả các bước** hoặc chạy từng bước. Bước nào ❌ sẽ
 hiện gợi ý sửa, sửa xong bấm **Chạy lại**.
 
 <a id="buoc-1-adb"></a>
@@ -199,7 +199,7 @@ chính rồi chạy lại.
 2. **Thoát game** (vuốt tắt hẳn).
 3. Chạy lại bước này. Phải dừng agent trước.
 
-Khi đủ 7 bước ✅, bấm **▶ Start** ở góc trên.
+Khi đủ 7 bước ✅, bấm **Bật** ở góc trên.
 
 ---
 
@@ -219,17 +219,17 @@ Chỉ cần LDPlayer khi:
 
 | Trường hợp | Làm gì |
 |---|---|
-| Thiết lập lần đầu, hoặc game cập nhật | Chạy các bước ở tab Thiết lập (bước 5 trích lại dữ liệu game). |
+| Thiết lập lần đầu, hoặc game cập nhật | Chạy các bước ở tab Cài đặt (bước 5 trích lại dữ liệu game). |
 | **Chuỗi token bị đứt**, thường là sau khi bạn tự vào game (giả lập hay điện thoại) | Agent **tự mở LDPlayer** (qua `ldconsole`), lấy token mới, rồi tắt lại. Giả lập bạn đang tự dùng thì không bị đụng tới. Chỉ khi cách đó thất bại (ví dụ phiên Google trong app đã hết) agent mới chuyển **CRASHED**: mở LDPlayer, đăng nhập game, thoát hẳn game, chạy lại bước 7 rồi bấm Start. Tắt tính năng tự mở bằng Cài đặt → "Tự bật giả lập khi cần token" = 0. |
 | **Game cập nhật** (số phiên bản mới ở trang tải game) | Không cần giả lập: Cài đặt → **Dữ liệu game** → "Cập nhật dữ liệu game" (dừng agent trước). Tool tải APK từ trang tải chính thức (kiểm md5), trích lại khoá / giao thức / bảng dữ liệu và sao lưu bản cũ. Dashboard tự kiểm tra mỗi 6 giờ. App trong giả lập là bản riêng: khi cần lấy token mà app quá cũ, tool cài đè APK bằng `adb install -r` (giữ dữ liệu và phiên đăng nhập, không bao giờ gỡ app). |
-| Bạn muốn tự chơi | Bấm **⏹ Stop** agent trước (chỉ một phiên được đăng nhập). |
+| Bạn muốn tự chơi | Bấm **Dừng** agent trước (chỉ một phiên được đăng nhập). |
 
 ### Khởi động lại
 
 - **Khởi động lại dashboard:** agent vẫn chạy tiếp; dashboard mới tự nhận lại agent.
-- **Khởi động lại máy:** không có gì tự bật lại. Chạy `NTA-Agent.exe` rồi bấm **▶ Start**.
+- **Khởi động lại máy:** không có gì tự bật lại. Chạy `NTA-Agent.exe` rồi bấm **Bật**.
   Agent đăng nhập bằng token đã lưu.
-- Nếu agent chuyển **CRASHED**, bấm **📄 Xem lỗi** cạnh nút Start để xem nguyên nhân.
+- Nếu agent báo **Dừng vì lỗi**, bấm **Xem lỗi** trong khung báo đỏ để xem nguyên nhân.
 
 ### Tốn bao nhiêu RAM?
 
@@ -245,7 +245,7 @@ Chỉ cần LDPlayer khi:
 
 ---
 
-## Cài đặt (tab Thiết lập & Cài đặt)
+## Cài đặt (tab Cài đặt)
 
 | Mục | Ý nghĩa |
 |---|---|
@@ -263,7 +263,7 @@ Key được **mã hoá bằng tài khoản Windows của bạn**: copy file san
   app tải bản mới (kiểm tra checksum), tự khởi động lại sau khoảng 1 phút.
 - Nếu bản mới không khởi động được, app **tự quay về** bản cũ.
 - Nếu cập nhật báo `being used by another process`: đóng cửa sổ Explorer, terminal hay trình soạn thảo đang mở
-  trong thư mục NTA-Agent, bấm **⏹ Stop** agent rồi **Cập nhật** lại (từ bản 0.2.17, trình cập nhật tự dừng các
+  trong thư mục NTA-Agent, bấm **Dừng** agent rồi **Cập nhật** lại (từ bản 0.2.17, trình cập nhật tự dừng các
   tiến trình của NTA-Agent còn sót và ghi rõ tệp/tiến trình đang giữ khoá vào `run\updater.log`).
 - Muốn quay về bản trước bằng tay: phần Cài đặt → **↩ Quay về bản trước**
   (app giữ 2 bản gần nhất).
@@ -286,11 +286,11 @@ Mọi thứ của riêng bạn nằm ở `%LOCALAPPDATA%\NTA-Agent\`:
 | Hiện tượng | Cách xử lý |
 |---|---|
 | Trình duyệt không mở | Tự mở `http://127.0.0.1:8787`. Nếu cổng bận, app chuyển sang 8788, 8789… |
-| Start báo "Chưa hoàn tất Thiết lập" | Mở tab Thiết lập, chạy các bước còn ❌. |
+| Nút Bật báo "Chưa hoàn tất Thiết lập" | Mở tab Cài đặt, chạy các bước còn ❌. |
 | Agent chuyển sang CRASHED | Bấm **📄 Xem lỗi**, hoặc xem `run\agent.log` và `run\errors.jsonl`. Lỗi token: xem [Dùng hằng ngày](#dung-hang-ngay). |
 | Game trong giả lập bị đăng xuất | Bình thường: agent và game dùng chung một phiên. |
 | Đổi tên đội chưa thấy tác dụng | Game chỉ cho đổi tên khi đội rảnh; agent tự thử lại khi đội về. |
-| Cập nhật báo "being used by another process" | Đóng Explorer/terminal đang mở trong thư mục NTA-Agent, **Stop** agent rồi thử lại; xem `run\updater.log`. |
+| Cập nhật báo "being used by another process" | Đóng Explorer/terminal đang mở trong thư mục NTA-Agent, **Dừng** agent rồi thử lại; xem `run\updater.log`. |
 | Lãnh thổ không mở rộng thêm | Thể lực về 0 **không** chặn mở rộng. Thường là mọi ô kề đều vượt giới hạn tổn thất bạn đặt, hoặc các đội đang bận/đang nâng cấp; xem tab Cố vấn và nhật ký. |
 | Tráo lính báo hai đội không ở cùng ô / không có đội tên đó | Nêu đúng tên đội như trong danh sách; hai đội khác ô thì agent tự gọi tới điểm gặp (cần danh sách đất đã quét). |
 | Bước 5 báo "không tìm được khoá" | Game có thể đã đổi cách lưu khoá: báo người chia sẻ app, hoặc nhập XXTEA key thủ công ở Cài đặt. |

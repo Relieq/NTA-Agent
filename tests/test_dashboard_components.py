@@ -1,277 +1,173 @@
+"""Every function of the dashboard stays reachable: the pages are mounted, call the right
+endpoints and ask before anything that cannot be undone."""
+import re
 from pathlib import Path
 
+import pytest
+
 STATIC = Path("nta_agent/dashboard/static")
+PAGES = {"OverviewPage": "Tổng quan", "ArmyPage": "Quân đội", "TerritoryPanel": "Lãnh thổ",
+         "BuildOrderPanel": "Xây dựng", "ForgePanel": "Trang bị", "BrainChatPanel": "Ra lệnh",
+         "IntelPanel": "Cố vấn", "EventsPanel": "Nhật ký", "SettingsPanel": "Cài đặt"}
+
+
+def _s(rel):
+    return (STATIC / rel).read_text(encoding="utf-8")
 
 
 def _c(name):
-    return (STATIC / "components" / name).read_text(encoding="utf-8")
+    return _s(f"components/{name}.js")
 
 
-def _app():
-    return (STATIC / "components" / "App.js").read_text(encoding="utf-8")
+def _has(src, *parts):
+    missing = [p for p in parts if p not in src]
+    assert not missing, missing
 
 
-def test_shell_sidebar_and_tabs():
-    app = _c("App.js")
-    assert "activeTab" in app and "Sidebar" in app
-    assert "localStorage" in app
-    assert "v-show" in app  # territory kept mounted across tab switches
-    for label in ("Tổng quan", "Quân đội", "Lãnh thổ", "Xây dựng", "Nhật ký"):
-        assert label in app  # tab labels defined in the TABS array
-    sb = _c("Sidebar.js")
-    assert "sidebar" in sb and "$emit('select'" in sb
-    css = (STATIC / "app.css").read_text(encoding="utf-8")
-    assert ".shell" in css and ".sidebar" in css
+def test_every_page_is_mounted_and_has_a_tab():
+    app = _c("App")
+    for comp, label in PAGES.items():
+        _has(app, f"<{comp}", f'label:"{label}"')
+    for comp in ("AppHeader", "Banners", "CityPanel", "SmeltPanel", "EquipmentPanel", "SetupPanel"):
+        assert f"<{comp}" in app, comp
+    assert "<DecisionsPanel/>" in _c("OverviewPage")
+    # the map keeps its view (and a drawing), the chat keeps its conversation, across tab switches
+    _has(app, """v-show="activeTab==='territory'\"""", """v-show="activeTab==='chat'\"""", "nta.tab")
+    _has(app, 'intel:"advice"', 'setup:"settings"')      # tab ids remembered by the old layout
 
 
-def test_stat_tile_and_resource_tiles():
-    st = _c("StatTile.js")
-    assert "label" in st and "value" in st
-    rp = _c("ResourcePanel.js")
-    assert "StatTile" in rp and "/api/state" in rp
-    css = (STATIC / "app.css").read_text(encoding="utf-8")
-    assert ".tile" in css
+def test_every_component_file_is_used():
+    used = "".join(p.read_text(encoding="utf-8") for p in (STATIC / "components").glob("*.js"))
+    for p in (STATIC / "components").glob("*.js"):
+        assert p.name == "App.js" or f'"./{p.name}"' in used, p.name
 
 
-def test_state_panels_read_state_and_are_mounted():
-    assert "/api/state" in _c("ResourcePanel.js")
-    assert "hàng đợi" in _c("CityPanel.js")           # queue label
-    assert "Đội hành quân" in _c("MiscPanel.js") and "/api/armies" in _c("MiscPanel.js")
-    app = _app()
-    for comp in ("ResourcePanel", "CityPanel", "MiscPanel"):
-        assert comp in app
+@pytest.mark.parametrize("path", sorted((STATIC / "components").glob("*.js")), ids=lambda p: p.stem)
+def test_imports_resolve_to_real_exports(path):
+    for names, rel in re.findall(r'import \{([^}]+)\} from "([^"]+)"', path.read_text(encoding="utf-8")):
+        target = (path.parent / rel).read_text(encoding="utf-8")
+        for n in (x.strip() for x in names.split(",")):
+            assert re.search(rf"export (async )?(function|const|let|class) {n}\b", target), (n, rel)
 
 
-def test_armies_and_events_panels():
-    assert "/api/armies" in _c("ArmiesPanel.js")
-    assert "tốc hành quân" in _c("ArmiesPanel.js")
-    ev = _c("EventsPanel.js")
-    assert "/api/events" in ev
-    assert "[object Object]" not in ev and "rationale" in ev  # object detail formatting preserved
-    assert "d.reason" in ev  # decision_error shows the human reason (ecode meaning)
-    app = _app()
-    assert "ArmiesPanel" in app and "EventsPanel" in app
+def test_shared_data_is_polled_once():
+    live = _s("live.js")
+    _has(live, "/api/state", "/api/armies", "/api/activity", "/api/forts", "/api/land", "/api/alerts",
+         "/api/health", "/api/lobby", "/api/intel", "/api/profile", "/api/agent/status")
 
 
-def test_decisions_and_equipment_panels():
-    dec = _c("DecisionsPanel.js")
-    assert "/api/decisions" in dec and "/api/command" in dec and "reroll" in dec
-    assert "canReroll" in dec and "REROLL_GOLD=50" in dec   # paid reroll = 50 gold (engine)
-    eq = _c("EquipmentPanel.js")
-    assert "/api/equipment" in eq and "equip" in eq
-    assert "o.desc" in eq and "current_equip_desc" in eq  # equip descriptions shown
-    arm = _c("ArmiesPanel.js")
-    assert "toggle" in arm and "v-show" in arm            # collapsible army lists
-    app = _app()
-    assert "DecisionsPanel" in app and "EquipmentPanel" in app
+def test_header_controls_the_agent_and_the_app():
+    h = _c("AppHeader")
+    _has(h, "act('start')", "act('pause')", "act('resume')", "act('stop')", '"/api/agent/"',
+         "RUNNING", "PAUSED", "STOPPED", "CRASHED")
+    _has(h, "/api/app/", "'restart'", "'quit'", "window.confirm")
+    _has(h, "prefers-color-scheme", "nta.theme")         # Windows decides until the player picks
 
 
-def test_territory_and_forts_panels():
-    terr = _c("TerritoryPanel.js")
-    assert "/api/territory" in terr and "/api/forts" in terr
-    assert "owned_cells" in terr and "getContext" in terr and "setLineDash" in terr  # radius zone
-    forts = _c("FortsPanel.js")
-    assert "/api/forts" in forts and "Cứ Điểm" in forts
-    app = _app()
-    assert "TerritoryPanel" in app and "FortsPanel" in app
+def test_banners_cover_every_situation():
+    b = _c("Banners")
+    _has(b, "Thành chính đã bị chiếm", "Quân địch đang tiến vào", "Địch áp sát thành chính")
+    _has(b, "login_block", "500114", "500060", "log_tail", "degraded")
+    _has(b, "/api/lobby/apply", "Đăng ký trận", "/api/update/apply", "/api/update/log", "confirm(")
 
 
-def test_territory_map_viewport():
-    terr = _c("TerritoryPanel.js")
-    # rendering
-    assert "fillText" in terr and "accepted" in terr
-    assert "labelStep" in terr and "[1, 2, 5, 10, 20, 25, 50, 100]" in terr
-    assert "map_width" in terr or "MAPW" in terr        # y-flip uses map width
-    # interaction
-    assert "@mousedown" in terr and "@mousemove" in terr and "@mouseup" in terr
-    assert "wheel" in terr and "getBoundingClientRect" in terr
-    assert "Về thành chính" in terr                      # recenter control
-    assert "/api/forts/build" in terr                    # click a zone cell -> build fort
-    assert "fort_zone" in terr and "Xây Cứ Điểm" in terr
-    assert "Math.min(60" in terr and "Math.max(6" in terr  # zoom clamp
-    assert "bán kính 6 ô" in terr                        # legend explains the dashed zone
+def test_overview_answers_what_is_going_on():
+    o = _c("OverviewPage")
+    _has(o, "doing(", "granary_cap", "warehouse_cap", "production", "build_queue", "/api/free-rewards",
+         "/api/events", "today_tasks", "Cần để ý")
 
 
-def test_territory_map_enemy_and_frontier():
-    terr = _c("TerritoryPanel.js")
-    assert "enemy_cells" in terr and "frontier" in terr
-    assert "địch" in terr and "biên giới" in terr        # state/legend text
+def test_decisions_and_equipment():
+    d = _c("DecisionsPanel")
+    _has(d, "/api/decisions", "/api/command", "reroll", "canReroll", "REROLL_GOLD=50")
+    e = _c("EquipmentPanel")
+    _has(e, "/api/equipment", '"equip"', "o.desc", "current_equip_desc", "o.exclusive", "o.lines",
+         "l.locked", "l.smelted")
 
 
-def test_forts_panel_shows_zone_instruction():
-    fp = _c("FortsPanel.js")
-    # new UX: no per-cell accept/reject; show the recommended-zone count + how to build
-    assert "fort_zone" in fp and "vùng gợi ý" in fp
-    assert "/api/forts/decide" not in fp
-    assert "Chấp thuận" not in fp and "Từ chối" not in fp
+def test_army_page_keeps_group_order_leveling_and_border():
+    a = _c("ArmyPage")
+    _has(a, "Thứ tự vào trận", "draggable", "onDrop", "move(", "{group:group.value}", "r.applied.army.group")
+    _has(a, "target_lv", "max_leveling", 'value="direct"', 'value="buffer"', "/api/leveling/confirm",
+         "books_needed", "dismiss", "Xác nhận đề xuất")
+    _has(a, "defend_border:on")
+    # editing before the saved choices are in would overwrite them with an empty group
+    boxes = re.findall(r"<input[^>]*>", a)
+    for b in boxes:
+        assert "!ready" in b or "defend" in b, b
 
 
-def test_build_order_panel():
-    bo = _c("BuildOrderPanel.js")
-    assert "/api/profile" in bo
-    assert "draggable" in bo and "Lưu thứ tự xây" in bo and "bỏ qua" in bo
-    assert "BuildOrderPanel" in _app()
+def test_map_keeps_its_marks_and_layers():
+    m, t, lg = _s("map.js"), _c("TerritoryPanel"), _c("MapLegend")
+    _has(m, "getContext", "setLineDash", "[1, 2, 5, 10, 20, 25, 50, 100]", "Math.min(60", "getBoundingClientRect")
+    _has(m, "allyCities", "enemyCities", "wall(")         # only cities and forts are outlined
+    _has(m, "marches(", "rally", "names(")
+    _has(t, "owned_cells", "enemy_cells", "ally_cells", "frontier", "fort_zone", "own_buildings", "xưởng gỗ")
+    _has(t, "Cứ Điểm đang xây", "Cứ Điểm chờ xây", "Về thành chính", "fort:false")
+    _has(t, "/api/forts/build", "Xây Cứ Điểm ở đây", "whyCell(", "surplus_s")
+    _has(lg, "6 ô", "đồng minh")
 
 
-def test_control_bar_component():
-    cb = _c("ControlBar.js")
-    assert "/api/agent/status" in cb and '"/api/agent/"' in cb  # status poll + action base
-    for a in ("act('start')", "act('pause')", "act('resume')", "act('stop')"):
-        assert a in cb
-    for engine in ("RUNNING", "PAUSED", "STOPPED", "CRASHED"):
-        assert engine in cb
-    assert "ControlBar" in _c("StatusHeader.js")
-
-
-def test_brain_chat_panel_and_final_order():
-    ch = _c("BrainChatPanel.js")
-    assert "/api/chat" in ch and "Chiến thuật" in ch and "Gửi" in ch
-    app = _app()
-    order = [app.index(c) for c in ("ResourcePanel", "CityPanel", "MiscPanel", "ArmiesPanel",
-        "DecisionsPanel", "EquipmentPanel", "TerritoryPanel", "FortsPanel", "BuildOrderPanel",
-        "BrainChatPanel", "EventsPanel")]
-    assert order == sorted(order)  # components appear in this order (template runs last)
-
-
-def test_status_header_shows_early_warning_banner():
-    sh = _c("StatusHeader.js")
-    assert "/api/alerts" in sh
-    assert "THÀNH CHÍNH ĐÃ BỊ CHIẾM" in sh and "QUÂN ĐỊCH ĐANG TIẾN VÀO" in sh
-
-
-def test_forge_panel_wired():
-    fp = _c("ForgePanel.js")
-    assert "/api/forge" in fp and "/api/forge/target" in fp and "mins" in fp
-    assert "possible" in fp and ".odds" in fp          # per-stat minimums per effect
-    app = _c("App.js")
-    assert "ForgePanel" in app
-
-
-def test_territory_map_dig_controls():
-    terr = _c("TerritoryPanel.js")
-    assert "/api/dig" in terr and "/api/dig/" in terr
-    assert "Gợi ý đường tới đây" in terr and "Xác nhận kế hoạch dig" in terr
-    assert "Huỷ mục tiêu" in terr and "Tìm đường khác" in terr and '"replan"' in terr
-    # the player draws the path: evaluate -> confirm path -> edit forts -> confirm plan
-    for op in ('"evaluate"', '"confirm_path"', '"set_forts"', '"cancel_draft"'):
-        assert op in terr
-    assert "Vẽ đường dig" in terr and "Đánh giá đường" in terr
-    assert "path" in terr and "🎯" in terr and "hard" in terr      # path overlay
-    assert "nta.digBuffer" in terr                                  # enemy buffer input
-
-
-def test_leveling_panel_buffer_mode():
-    lv = _c("LevelingConfigPanel.js")
-    assert "/api/leveling" in lv and "/api/leveling/confirm" in lv
-    assert "Nâng bằng đội dư" in lv and "Nâng trực tiếp" in lv and "Xác nhận" in lv
-    assert "books_needed" in lv and "dismiss" in lv
-
-
-def test_forts_under_construction_are_shown():
-    fp = _c("FortsPanel.js")
-    assert "building" in fp and "Đang xây" in fp and "surplus_s" in fp
-    terr = _c("TerritoryPanel.js")
-    assert "Cứ Điểm đang xây" in terr and "🏗" in terr and "Cứ Điểm chờ xây" in terr
-
-
-def test_intel_panel_shows_the_spare_armies_warning():
-    ip = _c("IntelPanel.js")
-    assert "r.spares" in ip and "Đội lẻ" in ip
-
-
-def test_territory_map_draws_allies():
-    terr = _c("TerritoryPanel.js")
-    assert "ally_cells" in terr and "đồng minh" in terr
-
-
-def test_forge_panel_exclusive_controls():
-    fp = _c("ForgePanel.js")
-    assert "fixator_budget" in fp and "máy cố định" in fp      # per-item fixator budget
-    assert "lock_effect" in fp and "🔒" in fp                   # locked line marker
-    assert "smelted" in fp and "dung luyện" in fp               # smelted line marker
-    assert "pool_known" in fp and "blocked" in fp and "pawn_name" in fp
-
-
-def test_smelt_panel_player_confirms():
-    sp = _c("SmeltPanel.js")
-    assert "/api/smelt" in sp and "/api/smelt/preview" in sp and "/api/smelt/command" in sp
-    assert "restore_smelt" in sp and "Xác nhận dung luyện" in sp and "window.confirm" in sp
-    assert "fixator_per_recast" in sp and "fixator_cost" in sp
-    app = _c("App.js")
-    assert "<SmeltPanel/>" in app
-
-
-def test_forge_panel_compact_with_filter_and_wish_list():
-    fp = _c("ForgePanel.js")
-    assert "nta.forge.filter" in fp and "localStorage" in fp          # remembered filter
-    assert "Chuyên dụng" in fp and "Đã đạt" in fp and "Tìm tên" in fp   # groups + search
-    assert "toggle(e)" in fp and "open[e.uid]" in fp                   # collapsible rows
-    assert "Thêm hiệu ứng mong muốn" in fp and "dropWish" in fp        # wish list editor
-
-
-def test_equipment_panel_marks_exclusive_and_shows_real_lines():
-    ep = _c("EquipmentPanel.js")
-    assert "o.exclusive" in ep and "chuyên dụng" in ep
-    assert "o.lines" in ep and "dung luyện" in ep and "🔒" in ep
-
-
-def test_territory_map_shows_resource_buildings_not_as_forts():
-    tp = _c("TerritoryPanel.js")
-    assert "own_buildings" in tp and "resBuilds" in tp and "Xưởng gỗ" in tp
-    assert "walled(" in tp          # only main/fort outlined as cities
-
-
-def test_control_bar_has_quit_and_restart():
-    cb = _c("ControlBar.js")
-    assert "/api/app/" in cb and "'restart'" in cb and "'quit'" in cb and "window.confirm" in cb
-
-
-def test_chat_panel_confirms_dismissals_before_sending_them():
-    cp = _c("BrainChatPanel.js")
-    assert "dismissals" in cp and "Xác nhận giải tán" in cp and "window.confirm" in cp
-    assert "không hoàn tác" in cp.lower()
-
-
-def test_selection_lists_are_collapsible_by_default():
-    col = _c("Collapsible.js")
-    assert "default: false" in col and "localStorage" in col and "nta.open" in col
-    for panel, anchor in (("EquipmentPanel.js", "equip-"), ("FarmGroupPanel.js", "farm-group"),
-                          ("LevelingConfigPanel.js", "level-pick"), ("DecisionsPanel.js", "decision-"),
-                          ("BuildOrderPanel.js", "build-order"), ("SmeltPanel.js", "smelt-")):
-        src = _c(panel)
-        assert 'import Collapsible from "./Collapsible.js"' in src, panel
-        assert "<Collapsible" in src and anchor in src, panel
-
-
-def test_craft_waiting_panel_says_whether_builds_yield():
-    fp = _c("ForgePanel.js")
-    assert "yield_builds" in fp and "tạm dừng xây dựng" in fp and "xây dựng vẫn chạy" not in fp
-
-
-def test_farm_group_panel_orders_the_armies():
-    fg = _c("FarmGroupPanel.js")
-    assert "Thứ tự vào trận" in fg and "draggable" in fg and "move(" in fg and "onDrop" in fg
-    assert 'id="farm-order"' in fg                                 # compact: its own collapsible
-    assert "/api/profile" in fg and "group: group.value" in fg      # the saved order is the list order
-    terr = _c("TerritoryPanel.js")
-    assert "dig.draft.group" in terr and "thứ tự vào trận" in terr
+def test_map_dig_controls():
+    t = _c("TerritoryPanel")
+    for op in ('"request"', '"evaluate"', '"confirm_path"', '"set_forts"', '"cancel_draft"', '"confirm"',
+               '"cancel"', '"replan"', '"dismiss"'):
+        assert op in t, op
+    _has(t, "Gợi ý đường tới đây", "Vẽ đường dig", "Đánh giá đường", "Xác nhận kế hoạch dig",
+         "nta.digBuffer", "nta.digMarks", "dig.draft.group", "thứ tự vào trận")
 
 
 def test_dig_suggestion_card_has_a_confirm_button():
-    # the "Gợi ý đường tới đây" card (state preview) lost its confirm button when the drawn-path
-    # flow replaced it (2026-10-03) — a suggestion could be edited / replanned / cancelled, never started
-    t = _c("TerritoryPanel.js")
-    card = t[t.index('class="digcard"'):]
-    btn = card[:card.index("✖ Huỷ mục tiêu")]
-    assert "✔ Xác nhận dig" in btn and '@click="digConfirm"' in btn
-    assert "dig.state==='preview'" in btn.split("✔ Xác nhận dig")[0].rsplit("<button", 1)[1]
+    # the suggestion card once lost its confirm button (2026-10-03): it could never be started
+    t = _c("TerritoryPanel")
+    card = t[t.index("<h2>Dig tới"):]
+    btn = card[:card.index("Hủy mục tiêu")]
+    assert "Xác nhận dig" in btn and '@click="digConfirm"' in btn
+    assert "dig.state==='preview'" in btn.split("Xác nhận dig")[0].rsplit("<button", 1)[1]
 
 
-def test_chat_panel_polls_the_job_notices():
-    t = _c("BrainChatPanel.js")
-    assert "/api/chat/notices" in t and "setInterval" in t and "onUnmounted" in t
+def test_build_page():
+    _has(_c("BuildOrderPanel"), "/api/profile", "draggable", "Lưu thứ tự xây", "bỏ qua")
+    _has(_c("CityPanel"), "Hàng đợi", "/api/build/rejections", "Công trình đã có")
 
 
-def test_settings_panel_has_the_game_data_update_block():
-    t = _c("SettingsPanel.js")
-    assert "/api/gameupdate" in t and "applyGu" in t and "checkGu" in t and "không cần bật giả lập" in t
+def test_forge_budgets_and_wished_lines():
+    f = _c("ForgePanel")
+    _has(f, "/api/forge", "/api/forge/target", "mins", "possible", ".odds", "fixator_budget", "budget")
+    _has(f, "lock_effect", "smelted", "pool_known", "blocked", "pawn_name", "yield_builds",
+         "tạm dừng xây dựng", "recast_held")
+    _has(f, "nta.forge.filter", "Chuyên dụng", "Đã đạt", "Tìm tên", "Thêm hiệu ứng mong muốn", "dropWish")
+
+
+def test_smelt_is_confirmed_by_the_player():
+    s = _c("SmeltPanel")
+    _has(s, "/api/smelt", "/api/smelt/preview", "/api/smelt/command", "restore_smelt",
+         "Xác nhận dung luyện", "window.confirm", "fixator_per_recast", "fixator_cost")
+
+
+def test_chat_confirms_every_change():
+    c = _c("BrainChatPanel")
+    _has(c, "/api/chat", "/api/chat/confirm", "/api/chat/notices", "setInterval", "onUnmounted", "Gửi lệnh")
+    _has(c, "strike_target:strike.value.targets", "confirmStrike", "confirmMoves", "dismissals",
+         "Xác nhận giải tán", "window.confirm", "applied_text")
+    assert "không hoàn tác" in c.lower() and "JSON.stringify(o.applied)" not in c
+
+
+def test_advice_page():
+    i = _c("IntelPanel")
+    _has(i, "/api/failures", "/api/lessons", "'pin'", "'retire'", "r.value.spares", "Đội lẻ",
+         "brain_advice", "forecasts_hours", "useHidden")
+
+
+def test_log_page_can_show_the_ticks():
+    _has(_c("EventsPanel"), "/api/events", "skip=tick", "LOG_KINDS")
+
+
+def test_settings_and_setup():
+    s = _c("SettingsPanel")
+    _has(s, "/api/settings", "/api/settings/test-key", "/api/settings/models", "/api/gameupdate",
+         "applyGu", "checkGu", "không cần bật giả lập", "/api/update/rollback")
+    for key in ("openai_api_key", "openai_model", "brain_max_calls", "keep_awake", "auto_emulator",
+                "xxtea_key", "update_token", "adb_path", "adb_serial", "game_version"):
+        assert f'"{key}"' in s, key
+    _has(_c("SetupPanel"), "/api/setup/run", "/api/setup/override", "runAll")

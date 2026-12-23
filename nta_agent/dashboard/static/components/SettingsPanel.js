@@ -1,28 +1,29 @@
 import { getJSON, postJSON } from "../api.js";
+import { live } from "../live.js";
+import SetupPanel from "./SetupPanel.js";
 const { ref, onMounted } = window.Vue;
 // User settings. Secrets are write-only: the server returns only a mask
 // (sk-…abcd) and the field stays blank unless the user types a new value.
 const DEFAULT_MODEL="gpt-4o-mini";   // llm.default_chat default
-const FIELDS=[
- {key:"openai_api_key", label:"OpenAI API key", secret:true,
-  help:"Tuỳ chọn — bật \"bộ não\" (chiến lược + chat). Tính phí theo tài khoản OpenAI của bạn."},
- {key:"openai_model", label:"Model", kind:"model",
-  help:"Danh sách lấy từ tài khoản OpenAI của bạn (cần key). Mặc định gpt-4o-mini."},
- {key:"brain_max_calls", label:"Giới hạn lượt gọi bộ não / phiên", placeholder:"50"},
- {key:"keep_awake", label:"Giữ máy không ngủ khi agent chạy", placeholder:"1 (bật) / 0 (tắt)",
-  help:"Mặc định bật (Windows): chặn máy tự ngủ (kể cả Modern Standby) khi agent đang chạy; màn hình vẫn tự tắt được. Không chặn được việc bạn gập nắp / bấm nút nguồn. Có hiệu lực ở lần khởi động agent kế tiếp."},
- {key:"auto_emulator", label:"Tự bật giả lập khi cần token", placeholder:"1 (bật) / 0 (tắt)",
-  help:"Mặc định bật: khi chuỗi token đứt, agent tự mở LDPlayer, lấy token rồi tắt lại (chỉ tắt nếu chính nó mở). Giả lập bạn đang tự dùng thì không bị đụng tới."},
- {key:"xxtea_key", label:"XXTEA key (tuỳ chọn)", secret:true,
-  help:"Để trống — app tự tìm khoá trong chính bản game của bạn. Chỉ nhập nếu tự dò thất bại."},
- {key:"update_token", label:"GitHub token (cập nhật)", secret:true,
-  help:"Để trống. Chỉ cần nếu kho phát hành chuyển sang riêng tư (token chỉ-đọc)."},
- {key:"adb_path", label:"Đường dẫn adb.exe", placeholder:"tự dò (LDPlayer)"},
- {key:"adb_serial", label:"Thiết bị ADB", placeholder:"emulator-5554"},
- {key:"game_version", label:"Phiên bản khai báo (thử nghiệm)", placeholder:"mặc định của app",
-  help:"Số phiên bản agent gửi khi đăng nhập. Chỉ đổi để thử khi game vừa cập nhật: máy chủ chỉ nhận một khoảng phiên bản (quá thấp = 500060, quá cao = 500122). Giao thức và dữ liệu của agent vẫn lấy từ bản game đã cài, nên khai lệch có thể đăng nhập được nhưng lệnh sau đó sai. Để trống = dùng số mặc định."},
+const BRAIN=[
+ {key:"openai_api_key", label:"Khóa OpenAI", secret:true, help:"Bật bộ não và phần ra lệnh bằng lời. Tính phí theo tài khoản OpenAI của bạn."},
+ {key:"brain_max_calls", label:"Giới hạn lượt gọi bộ não mỗi phiên", placeholder:"50"},
 ];
+const LINK=[
+ {key:"adb_path", label:"Đường dẫn adb.exe", placeholder:"tự dò LDPlayer"},
+ {key:"adb_serial", label:"Thiết bị ADB", placeholder:"emulator-5554"},
+ {key:"xxtea_key", label:"Khóa XXTEA", secret:true, help:"Để trống: ứng dụng tự tìm khóa trong bản game của bạn. Chỉ nhập nếu tự dò thất bại."},
+ {key:"update_token", label:"GitHub token để cập nhật", secret:true, help:"Để trống. Chỉ cần nếu kho phát hành chuyển sang riêng tư."},
+ {key:"game_version", label:"Phiên bản game khai báo (thử nghiệm)", placeholder:"mặc định của ứng dụng",
+  help:"Số phiên bản agent gửi khi đăng nhập. Máy chủ chỉ nhận một khoảng phiên bản: quá thấp thì báo mã 500060, quá cao thì báo mã 500122. Dữ liệu của agent vẫn lấy từ bản game đã cài, nên khai lệch có thể đăng nhập được nhưng lệnh sau đó sai. Để trống để dùng số mặc định."},
+];
+const SWITCH=[
+ {key:"keep_awake", label:"Giữ máy không ngủ", help:"Màn hình vẫn tự tắt được. Không chặn được việc gập nắp hoặc bấm nút nguồn. Có hiệu lực từ lần bật agent kế tiếp."},
+ {key:"auto_emulator", label:"Tự bật giả lập khi cần token", help:"Agent tự mở LDPlayer, lấy token rồi tắt lại. Giả lập bạn đang dùng không bị đụng tới."},
+];
+const FIELDS=[...BRAIN,{key:"openai_model"},...LINK,...SWITCH];
 export default {
+ components:{ SetupPanel }, props:{ setup:Boolean },
  setup(){
   const cur=ref({}); const draft=ref({}); const msg=ref(""); const ok=ref(true);
   const app=ref({}); const upd=ref(null);
@@ -70,6 +71,11 @@ export default {
    if(r&&r.ok){ draft.value={}; custom.value=false; cur.value=r.settings; flash("Đã lưu",true);
                 if(body.openai_api_key) loadModels(); } else flash((r&&r.error)||"Lỗi",false);
   }
+  // on unless it was turned off: these two are stored as "1" / "0"
+  const isOn=(k)=>{ const c=cur.value[k], v=draft.value[k] ?? (c&&c.set ? c.value : "1"); return !["0","false","off","no"].includes(String(v).toLowerCase()); };
+  const flip=(k,on)=>{ draft.value={...draft.value,[k]:on ? "1" : "0"}; };
+  const hint=(f)=>{ const c=cur.value[f.key]; return c&&c.set ? (f.secret ? "đã lưu: "+c.value : c.value) : f.placeholder||"chưa đặt"; };
+  const changed=()=>FIELDS.some(f=>draft.value[f.key]);
   async function clear(key){
    const r=await postJSON("/api/settings",{[key]:""});
    if(r&&r.ok){ cur.value=r.settings; flash("Đã xoá",true); }
@@ -77,61 +83,36 @@ export default {
   async function testKey(){
    msg.value="Đang kiểm tra…"; ok.value=true;
    const r=await postJSON("/api/settings/test-key",{});
-   flash(r&&r.ok ? "Key hợp lệ ✅" : ((r&&r.error)||"Lỗi"), !!(r&&r.ok));
+   flash(r&&r.ok ? "Khóa hợp lệ" : ((r&&r.error)||"Lỗi"), !!(r&&r.ok));
   }
   onMounted(load);
-  return { FIELDS, cur, draft, msg, ok, app, upd, save, clear, testKey, checkNow, rollback, gu, checkGu, applyGu,
+  return { live, BRAIN, LINK, SWITCH, isOn, flip, hint, changed, cur, draft, msg, ok, app, upd, save, clear, testKey, checkNow, rollback, gu, checkGu, applyGu,
            models, modelsErr, custom, loadModels, modelOptions, pickModel, DEFAULT_MODEL };
  },
- template:`<div class="card full"><h2>Cài đặt</h2>
-  <div class="muted" style="font-size:12px;margin-bottom:6px">
-   Key được mã hoá bằng tài khoản Windows của bạn (không mang sang máy khác được) và không bao giờ hiện lại đầy đủ.
-   Phiên bản {{ app.version }} · dữ liệu: {{ app.data_dir }}</div>
-  <table style="width:100%;font-size:13px;border-collapse:collapse">
-   <tr v-for="f in FIELDS" :key="f.key" style="border-top:1px solid var(--border,#30363d)">
-    <td style="padding:6px 8px 6px 0;width:34%"><b>{{ f.label }}</b>
-     <div v-if="f.help" class="muted" style="font-size:11px">{{ f.help }}</div></td>
-    <td v-if="f.kind==='model'" style="padding:6px 0">
-     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-      <select style="max-width:260px" :value="custom ? '__custom__' : (draft.openai_model || (cur.openai_model&&cur.openai_model.value) || DEFAULT_MODEL)"
-       @change="pickModel($event.target.value)">
-       <option v-for="m in modelOptions()" :key="m" :value="m">{{ m }}</option>
-       <option value="__custom__">Khác… (tự nhập)</option>
-      </select>
-      <button title="Tải lại danh sách" @click="loadModels">↻</button>
-      <input v-if="custom" type="text" autocomplete="off" style="width:180px" placeholder="tên model" v-model="draft.openai_model">
-     </div>
-     <div v-if="modelsErr" class="muted" style="font-size:11px">{{ modelsErr }}</div></td>
-    <td v-else style="padding:6px 0">
-     <input :type="f.secret?'password':'text'" autocomplete="off" style="width:100%;max-width:340px"
-      :placeholder="(cur[f.key]&&cur[f.key].set) ? (f.secret ? 'đã lưu: '+cur[f.key].value : cur[f.key].value) : (f.placeholder||'chưa đặt')"
-      v-model="draft[f.key]">
-     <div v-if="cur[f.key]&&cur[f.key].source==='env'" class="muted" style="font-size:11px;color:#d29922">
-      đang lấy từ biến môi trường của Windows — nhập giá trị ở đây để thay</div>
-     <div v-else-if="cur[f.key]&&cur[f.key].env_also" class="muted" style="font-size:11px">
-      (biến môi trường cũng có giá trị, nhưng app dùng giá trị đã lưu ở đây)</div></td>
-    <td style="text-align:right;white-space:nowrap">
-     <button v-if="cur[f.key]&&cur[f.key].set" @click="clear(f.key)">Xoá</button></td>
-   </tr></table>
-  <div style="border-top:1px solid var(--border,#30363d);margin-top:10px;padding-top:8px;font-size:13px">
-   <b>Dữ liệu game</b> <span class="muted" style="font-size:12px">— cập nhật từ trang tải game, không cần bật giả lập</span>
-   <div v-if="gu && gu.status" style="margin-top:4px">
-    Đang dùng script <b>{{ gu.status.installed_scripts }}</b> · trang tải: APK <b>{{ (gu.status.published||{}).apk_version }}</b>
-    <span v-if="gu.status.update_available" style="color:#d29922"> · có bản mới: {{ gu.status.reason }}</span>
-    <span v-else style="color:#199e70"> · đã mới nhất</span></div>
-   <div v-if="gu && gu.error" style="color:#da3633;font-size:12px">{{ gu.error }}</div>
-   <div v-if="gu && gu.apply" class="muted" style="font-size:12px">Lần cập nhật gần nhất: {{ gu.apply.state }} — {{ gu.apply.detail }}</div>
-   <div style="display:flex;gap:10px;align-items:center;margin-top:4px;flex-wrap:wrap">
-    <button @click="checkGu">Kiểm tra bản game mới</button>
-    <button :disabled="gu && (gu.agent_running || (gu.apply && gu.apply.state==='running'))" @click="applyGu"
-     :title="gu && gu.agent_running ? 'Dừng agent trước' : 'Tải APK, trích khoá + dữ liệu, sao lưu bản cũ'">Cập nhật dữ liệu game</button>
-    <span v-if="gu && gu.agent_running" class="muted" style="font-size:12px">dừng agent trước khi cập nhật</span></div></div>
-  <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">
-   <button @click="save">Lưu</button>
-   <button @click="testKey">Kiểm tra OpenAI key</button>
-   <template v-if="app.packaged">
-    <button @click="checkNow">Kiểm tra cập nhật</button>
-    <button v-if="upd && upd.has_backup" @click="rollback">↩ Quay về bản trước</button></template>
-   <span v-if="msg" :style="{color: ok ? '#199e70' : '#da3633', fontSize:'12px'}">{{ msg }}</span></div>
- </div>`
+ template:`<div class="two">
+  <div class="col big">
+   <section class="pn"><h2>Bộ não</h2><p class="mu" style="margin:4px 0 8px">Khóa được mã hóa bằng tài khoản Windows của bạn và không bao giờ hiện lại đầy đủ.</p>
+    <div v-for="f in BRAIN" :key="f.key" class="li"><label class="col" style="gap:6px"><b>{{ f.label }}</b><input :type="f.secret?'password':'text'" autocomplete="off" :placeholder="hint(f)" v-model="draft[f.key]"></label>
+     <div class="row apart keep" style="margin-top:6px"><p class="mu">{{ f.help }}<span v-if="cur[f.key]&&cur[f.key].source==='env'" class="warn"> Đang lấy từ biến môi trường của Windows, nhập giá trị ở đây để thay.</span><template v-else-if="cur[f.key]&&cur[f.key].env_also"> Biến môi trường cũng có giá trị, nhưng ứng dụng dùng giá trị đã lưu ở đây.</template></p>
+      <button v-if="cur[f.key]&&cur[f.key].set&&cur[f.key].source!=='env'" class="sm" @click="clear(f.key)">Xóa</button></div></div>
+    <div class="li"><label class="col" style="gap:6px"><b>Mô hình</b><select :value="custom ? '__custom__' : (draft.openai_model || (cur.openai_model&&cur.openai_model.value) || DEFAULT_MODEL)" @change="pickModel($event.target.value)">
+      <option v-for="m in modelOptions()" :key="m" :value="m">{{ m }}</option><option value="__custom__">Khác, tự nhập</option></select></label>
+     <label v-if="custom" class="col" style="gap:6px;margin-top:10px"><span class="mu">Tên mô hình</span><input type="text" autocomplete="off" :placeholder="DEFAULT_MODEL" v-model="draft.openai_model"></label>
+     <p v-if="modelsErr" class="warn" style="margin-top:6px">{{ modelsErr }}</p>
+     <div class="row tight" style="margin-top:10px"><button class="sm" @click="loadModels">Tải lại danh sách mô hình</button><button class="sm" @click="testKey">Kiểm tra khóa OpenAI</button></div></div></section>
+   <section class="pn"><h2 style="margin-bottom:8px">Kết nối và nâng cao</h2>
+    <div v-for="f in LINK" :key="f.key" class="li"><label class="col" style="gap:6px"><b>{{ f.label }}</b><input :type="f.secret?'password':'text'" autocomplete="off" :placeholder="hint(f)" v-model="draft[f.key]"></label>
+     <div class="row apart keep" style="margin-top:6px"><p class="mu">{{ f.help }}<span v-if="cur[f.key]&&cur[f.key].source==='env'" class="warn"> Đang lấy từ biến môi trường của Windows, nhập giá trị ở đây để thay.</span><template v-else-if="cur[f.key]&&cur[f.key].env_also"> Biến môi trường cũng có giá trị, nhưng ứng dụng dùng giá trị đã lưu ở đây.</template></p>
+      <button v-if="cur[f.key]&&cur[f.key].set&&cur[f.key].source!=='env'" class="sm" @click="clear(f.key)">Xóa</button></div></div></section></div>
+  <div class="col big">
+   <section class="pn"><h2 style="margin-bottom:8px">Khi agent chạy</h2><label v-for="f in SWITCH" :key="f.key" class="row li"><input type="checkbox" :checked="isOn(f.key)" @change="flip(f.key,$event.target.checked)"><span>{{ f.label }}<br><span class="mu">{{ f.help }}</span></span></label></section>
+   <section class="pn col" style="position:sticky;top:12px;z-index:1"><div class="row"><button class="go" :disabled="!changed()" @click="save">Lưu cài đặt</button><span v-if="msg" role="status" :class="ok?'good':'bad'">{{ msg }}</span><span v-else class="mu">{{ changed() ? "Có thay đổi chưa lưu." : "Ô để trống thì giữ giá trị cũ." }}</span></div></section>
+   <section class="pn col"><h2>Dữ liệu game</h2>
+    <p v-if="gu && gu.status">Đang dùng bản {{ gu.status.installed_scripts }}, trang tải có APK {{ (gu.status.published||{}).apk_version }}. <span v-if="gu.status.update_available" class="warn">Có bản mới: {{ gu.status.reason }}.</span><span v-else class="good">Đã mới nhất.</span></p>
+    <p v-if="gu && gu.error" class="bad">{{ gu.error }}</p><p v-if="gu && gu.apply" class="mu">Lần cập nhật gần nhất: {{ gu.apply.detail||gu.apply.state }}</p>
+    <div class="row tight"><button @click="checkGu">Kiểm tra bản game mới</button><button :disabled="gu && (gu.agent_running || (gu.apply && gu.apply.state==='running'))" @click="applyGu">{{ gu && gu.apply && gu.apply.state==="running" ? "Đang cập nhật…" : "Cập nhật dữ liệu game" }}</button></div>
+    <p class="mu"><template v-if="gu && gu.agent_running">Dừng agent trước khi cập nhật. </template>Dữ liệu cũ được sao lưu, không cần bật giả lập.</p></section>
+   <section class="pn col"><h2>Phiên bản ứng dụng</h2><p>{{ app.packaged ? "Đang dùng bản "+app.version+"." : "Đang chạy từ mã nguồn, không phải bản cài đặt." }}<br><span class="mu" style="overflow-wrap:anywhere">Dữ liệu: {{ app.data_dir }}</span></p>
+    <div v-if="app.packaged" class="row tight"><button @click="checkNow">Kiểm tra cập nhật</button><button v-if="upd && upd.has_backup" @click="rollback">Quay về bản trước</button></div></section>
+   <SetupPanel v-if="setup"/></div></div>`
 };
