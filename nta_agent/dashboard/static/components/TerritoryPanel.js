@@ -239,7 +239,7 @@ export default {
      <p v-if="F.fort_cap && F.fort_count>=F.fort_cap" class="mu" style="margin-top:10px">Đã đủ số Cứ Điểm.</p>
      <template v-else-if="sites.length"><h3 style="margin:14px 0 4px">Nên xây tiếp ở đâu</h3>
       <button v-for="(p,n) in sites" :key="p.index" class="bare li" @click="goSite(p)" style="display:flex;gap:12px;border-top:1px solid var(--border);border-radius:0;padding:7px 0;align-items:baseline">
-       <b>{{ n+1 }}</b><b style="flex:0 0 76px">{{ xy([p.x,p.y]) }}</b><span style="flex:1;min-width:0;font-weight:400">Bớt {{ min(p.each) }} phút mỗi chuyến tới {{ p.helped.length }} ô biên</span></button>
+       <b>{{ n+1 }}</b><b style="flex:0 0 84px;white-space:nowrap">{{ xy([p.x,p.y]) }}</b><span style="flex:1;min-width:0;font-weight:400">Bớt {{ min(p.each) }} phút mỗi chuyến tới {{ p.helped.length }} ô biên</span></button>
       <p class="mu" style="margin-top:8px">Một chuyến từ thành ra biên rồi về hiện mất trung bình {{ min(F.trip_min) }} phút, xây đủ các ô trên còn {{ min(sites[sites.length-1].trip_after) }} phút. Nơi hay đánh trong 3 ngày qua được tính nặng hơn.</p></template>
      <p v-else class="mu" style="margin-top:10px">Chưa có ô nào đáng tốn một Cứ Điểm. Bấm vào ô của bạn ngoài vùng 6 ô nếu vẫn muốn xây.</p></section>
    </div></div></div>`

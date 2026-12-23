@@ -1,6 +1,6 @@
 // One shared copy of what the agent writes, polled once for every page of the dashboard.
 import { getJSON } from "./api.js";
-import { nameArmies } from "./words.js";
+import { byName, nameArmies } from "./words.js";
 const { reactive } = window.Vue;
 export const MW = 600;
 export const live = reactive({ now: Date.now() / 1000, status: { engine: "STOPPED" }, state: null, armies: [],
@@ -20,7 +20,7 @@ export function start() {
  every(1000, refresh.status);
  every(2000, () => Promise.all([
   put("state", "/api/state", (v) => (v.ok ? v : live.state)), put("act", "/api/activity"),
-  put("armies", "/api/armies", (v) => { const a = Array.isArray(v) ? v : v.armies || []; nameArmies(a); return a; }),
+  put("armies", "/api/armies", (v) => { const a = byName(Array.isArray(v) ? v : v.armies || []); nameArmies(a); return a; }),
   put("alerts", "/api/alerts"), put("health", "/api/health"), put("lobby", "/api/lobby")]));
  every(4000, () => Promise.all([refresh.forts(), put("intel", "/api/intel")]));
  every(20000, refresh.profile);

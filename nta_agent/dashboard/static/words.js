@@ -39,16 +39,18 @@ export function doing(a, act, now, lv, mw = 600) {
   const late = r ? r.members.filter((m) => !m.arrived).map((m) => m.name) : [];
   return { text: "Chờ hội quân tại " + at, why: late.length ? "Đợi " + list(late) + " để đánh " + target : "Đã đủ đội, chuẩn bị đánh " + target, left: "", tone: "good" };
  }
+ // on its way, but its march is not known yet (just sent, or right after a restart)
+ if (d.kind === "busy" && a.state === 1) return { text: "Đang hành quân từ " + at, why: "", left: "", tone: "good" };
  if (d.kind === "busy") return { text: (d.state || "Bận") + " tại " + at, why: "", left: "", tone: "" };
  return { text: "Rảnh tại " + at, why: "", left: "", tone: "warn" };
 }
 
-// Why a border cell was left alone. `v` = its last forecast, `max` = the loss the player allows.
 // what a long choice is about, so a busy agent does not look stuck
 export function busyText(b, now) {
  if (!b || now - b.since < 8) return "";
  return (b.what === "occupy_cell" ? "Đang chọn ô để đánh" : "Đang tính toán") + ", đã " + (now - b.since < 60 ? Math.floor(now - b.since) + " giây" : dur(now - b.since));
 }
+// Why a border cell was left alone. `v` = its last forecast, `max` = the loss the player allows.
 export function whyCell(v, land, max) {
  if (land && land.block) return "Địa hình, không chiếm được.";
  if (!v) return "Chưa có dự đoán trong 6 giờ qua: không có đội rảnh, hoặc agent đã tìm được ô tốt hơn trước khi xét tới ô này.";
@@ -62,6 +64,9 @@ export function whyCell(v, land, max) {
 
 const RES = { cereal: "lương", timber: "gỗ", stone: "đá", iron: "sắt", gold: "vàng", exp_book: "sách kinh nghiệm" };
 export const resName = (k) => RES[k] || k;
+// one fixed row per army on every page: the server's own order changes all the time
+export const byName = (armies) => armies.slice().sort((a, b) => String(a.name || a.uid).localeCompare(String(b.name || b.uid), "vi", { numeric: true })
+ || String(a.uid).localeCompare(String(b.uid)));
 // events name armies by uid or by name; `nameArmies` is told the current names (live.js)
 let armyNames = {};
 export function nameArmies(armies) { armyNames = Object.fromEntries(armies.map((a) => [String(a.uid), a.name || a.uid])); }
