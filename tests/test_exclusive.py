@@ -89,3 +89,12 @@ def test_smelt_view_lists_mains_candidates_slots_and_busy():
     assert [c["id"] for c in m["candidates"]] == [6005]
     assert m["candidates"][0]["name"] == "N6005" and m["candidates"][0]["in_pool"] is True
     assert v["raw"]["6005_1"]["uid"] == "6005_1"    # for the server-side preview
+
+
+def test_smelt_view_keeps_the_unit_of_a_value():
+    from nta_agent.execution.exclusive import smelt_view
+    base = {6101: {"exclusive_pawn": "3101"}}.get
+    v = smelt_view({"equips": [_eq("6101_10", [(21, 29, 0), (8, 5, 14)])]}, 14, base,
+                   effect_text=lambda t: "Giảm {0}, {1}",
+                   effect_row=lambda t: {"suffix": "%"} if t == 21 else None)
+    assert [e["text"] for e in v["mains"][0]["effects"]] == ["Giảm 29%, 0%", "Giảm 5, 14%"]

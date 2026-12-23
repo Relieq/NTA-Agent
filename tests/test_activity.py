@@ -148,3 +148,14 @@ def test_tail_events_reads_only_the_end_of_a_big_log(tmp_path):
     with open(log, "rb") as f:
         next(data._lines_from_end(f, data.TAIL_MAX))
         assert f.tell() == log.stat().st_size                 # one block read, from the end
+
+
+def test_a_rally_whose_attack_began_is_a_fight_not_a_wait():
+    cell = _i(110, 110)
+    occ = SimpleNamespace(_group_target=(cell, NOW - 900), _group_lock={"g1", "g2", "g3"},
+                          cell_verdicts={}, _group_skip={}, last_pick=None)
+    armies = [_army("g1", cell, 2), _army("g2", _i(130, 110), 2), _army("g3", _i(130, 111))]
+    r = build_activity(_state([]), armies, occupy=occ, now=NOW)["rally"]
+    assert r["fighting"] is True
+    assert [(m["arrived"], m["fighting"], m["busy"]) for m in r["members"]] == [
+        (True, True, False), (False, False, True), (False, False, False)]

@@ -27,8 +27,8 @@ export default {
    if(!alive()) return ["Agent đang dừng", "Số liệu dưới đây là của lần chạy trước."];
    if(live.status.engine==="PAUSED") return ["Agent đang tạm dừng", "Agent vẫn đọc dữ liệu nhưng không ra lệnh nào."];
    if(r && r.members.length){ const here=r.members.filter(m=>m.arrived).map(m=>m.name), late=r.members.filter(m=>!m.arrived).map(m=>m.name);
-    return [r.members.length+" đội đang hội quân đánh ô "+(rallyLv.value?"cấp "+rallyLv.value+" ":"")+"tại "+xy(r.xy),
-     [here.length ? list(here)+" đã tới" : "", late.length ? list(late)+" chưa tới" : ""].filter(Boolean).join(", ")+"."]; }
+    return [(r.fighting ? r.members.filter(m=>m.fighting).length : r.members.length)+(r.fighting ? " đội đang đánh ô " : " đội đang hội quân đánh ô ")+(rallyLv.value?"cấp "+rallyLv.value+" ":"")+"tại "+xy(r.xy),
+     [here.length ? list(here)+(r.fighting ? " đang ở trong trận" : " đã tới") : "", late.length ? list(late)+" chưa tới" : ""].filter(Boolean).join(", ")+"."]; }
    if(hit) return [hit+" đội đang đánh", go ? go+" đội khác đang hành quân." : ""];
    if(go) return [go+" đội đang hành quân", ""];
    return live.armies.length ? ["Các đội đang rảnh", "Agent chọn ô mới sau mỗi lượt quét."] : ["Chưa có dữ liệu đội quân", ""]; });

@@ -537,6 +537,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         out = smelt_view(player, smithy, lambda i: config.table("equipBase").get(i),
                          name_of=lambda i: _vi(text, f"name_{i}"),
                          effect_text=lambda t: _vi(text, f"effect_{t}"),
+                         effect_row=lambda t: config.table("equipEffect").get(t),
                          pools=_wr.load(cfg.world_random_path),
                          pawn_name=lambda p: _vi(ptext, f"name_{p}"))
         out["fixator"] = int(getattr(state.resources, "fixator", 0) or 0)

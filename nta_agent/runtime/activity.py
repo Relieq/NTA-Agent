@@ -128,11 +128,15 @@ def build_activity(state, armies, *, router=None, occupy=None, trip=None,
             uid = str(a.get("uid"))
             if uid in rally["uids"]:
                 d = rows[uid]
+                # the attack has begun: they stand on the cell itself, fighting
+                hits = d["kind"] == "fight" and int(a.get("index", 0) or 0) == rally["cell"]
                 members.append({"uid": uid, "name": a.get("name") or uid,
-                                "arrived": d["kind"] == "wait_rally",
+                                "arrived": hits or d["kind"] == "wait_rally",
+                                "fighting": hits, "busy": d["kind"] == "fight" and not hits,
                                 "left_s": d.get("left_s")})
         out["rally"] = {"cell": rally["cell"], "xy": _xy(rally["cell"], mw),
-                        "since": rally["at"], "members": members}
+                        "since": rally["at"], "members": members,
+                        "fighting": any(m["fighting"] for m in members)}
     for cell, v in (getattr(occupy, "cell_verdicts", None) or {}).items():
         if now - v["at"] > VERDICT_TTL_S:
             continue

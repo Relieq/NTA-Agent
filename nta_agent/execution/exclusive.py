@@ -113,7 +113,7 @@ def smelt_preview(main, vices, pool) -> dict:
 
 
 def smelt_view(player, smithy_lv, base_of, *, name_of=None, effect_text=None, pools=None,
-               pawn_name=None) -> dict:
+               pawn_name=None, effect_row=None) -> dict:
     """Dashboard smelting tab: each exclusive equip (main) with its effects, what is
     smelted in, this match's pool and the equips it may take; the open slots (Tiệm
     Rèn level) and whether a smelt/forge is running. ``raw`` keeps the EquipInfo of
@@ -122,7 +122,8 @@ def smelt_view(player, smithy_lv, base_of, *, name_of=None, effect_text=None, po
 
     def text(eff):
         tmpl = _MARKUP.sub("", (effect_text(eff["type"]) if effect_text else None) or "")
-        return (tmpl.replace("{0}", str(eff["value"])).replace("{1}", f"{eff['odds']}%")
+        unit = str(((effect_row(eff["type"]) if effect_row else None) or {}).get("suffix") or "")
+        return (tmpl.replace("{0}", f"{eff['value']}{unit}").replace("{1}", f"{eff['odds']}%")
                 if tmpl else f"hiệu ứng #{eff['type']}")
 
     equips = [e for e in (player or {}).get("equips") or [] if isinstance(e, dict)]
