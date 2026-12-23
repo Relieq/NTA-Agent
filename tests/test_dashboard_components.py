@@ -108,6 +108,15 @@ def test_map_keeps_its_marks_and_layers():
     _has(lg, "6 ô", "đồng minh")
 
 
+def test_marches_do_not_share_a_colour_with_the_territory_outline():
+    m = _s("map.js")
+    march = re.search(r'const MARCH = "(#\w+)"', m).group(1)
+    assert m.count(march) == 1 or march == "#ffffff"
+    assert march not in ("#39d0d8", "#58a6ff") and "strokeStyle = MARCH" in m
+    legend = _c("MapLegend")
+    assert march in legend[legend.index("Hành quân và ô giàu"):]
+
+
 def test_map_dig_controls():
     t = _c("TerritoryPanel")
     for op in ('"request"', '"evaluate"', '"confirm_path"', '"set_forts"', '"cancel_draft"', '"confirm"',

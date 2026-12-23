@@ -21,7 +21,8 @@ _RES_KEYS = ("cereal", "timber", "stone", "iron", "gold", "stamina",
 
 _STATIC_DIR = (Path(__file__).parent / "static").resolve()
 _STATIC_TYPES = {".js": "text/javascript", ".mjs": "text/javascript",
-                 ".css": "text/css", ".map": "application/json"}
+                 ".css": "text/css", ".map": "application/json",
+                 ".woff2": "font/woff2"}
 
 
 def serve_static(relpath: str):
@@ -39,7 +40,7 @@ def serve_static(relpath: str):
         body = target.read_bytes()
     except (ValueError, OSError):
         return 404, "text/plain", b"not found"
-    return 200, ctype + "; charset=utf-8", body
+    return 200, ctype if ext == ".woff2" else ctype + "; charset=utf-8", body
 
 
 def _chat_state():

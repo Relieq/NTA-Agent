@@ -191,6 +191,8 @@ class Actions:
 
     # ---- reads ----------------------------------------------------------- #
     def get_area(self, index: int, no_record: bool = True) -> dict:
+        if self.router is not None and hasattr(self.router, "pump"):
+            self.router.pump(self)       # reading a hundred cells: armies at a stop go on
         return self.session.request(
             "game/HD_GetAreaInfo", {"index": int(index), "noRecord": no_record}
         )
