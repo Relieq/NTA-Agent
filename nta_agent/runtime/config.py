@@ -99,6 +99,10 @@ class RuntimeConfig:
         return self.log_dir / "armies.json"
 
     @property
+    def activity_path(self) -> Path:
+        return self.log_dir / "activity.json"         # agent -> dashboard: what each army is doing
+
+    @property
     def profile_path(self) -> Path:
         return self.log_dir / "profile.json"
 

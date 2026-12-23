@@ -419,6 +419,8 @@ class OccupyCell:
     # wait for busy members, gather next to it, swap/heal the wounded, attack together.
     group_strike: bool = True
     group_strike_min_lv: int = 3
+    cell_verdicts: dict = field(default_factory=dict)   # cell -> last forecast (dashboard)
+    last_pick: object = None           # (cell, when) of the last cell chosen (dashboard)
     group_strike_top: int = 2          # rich cells checked with the whole group per sweep
     group_strike_patience_s: float = 2700.0   # locked this long without attacking -> let go
     group_strike_cool_s: float = 1800.0       # a cell the whole group can't take is left this long
@@ -699,6 +701,23 @@ class OccupyCell:
                                                     "lesson": lz.id, "monster_ids": ids})
                 return order
         return default
+
+    def _note_verdict(self, cell, *, why, loss=None, monster=None):
+        """Remember the best forecast of this sweep for a cell, for the dashboard only
+        ("why was this cell left alone"). Nothing in the rule reads it back."""
+        import time as _time
+        cell, now = int(cell), _time.time()
+        old = self.cell_verdicts.get(cell)
+        rank = (why != "win", 1e9 if loss is None else loss)
+        if (old is not None and now - old["at"] < 60 and why != "avoid"
+                and (old["why"] != "win", 1e9 if old.get("loss") is None else old["loss"]) <= rank):
+            return
+        row = {"why": why, "at": now}
+        if loss is not None:
+            row["loss"] = loss
+        if monster is not None:
+            row["monster"] = monster
+        self.cell_verdicts[cell] = row
 
     def _defensive_select(self, cands, plans_for, predict, enemy):
         """P2: when an enemy is contesting a border cell, claim the winnable cell
@@ -1322,8 +1341,15 @@ class OccupyCell:
             except (TypeError, ValueError):
                 avoid = set()
         if avoid:
-            cands = [c for c in cands
-                     if not any(int(p.get("id", 0) or 0) in avoid for p in (c.defenders or []))]
+            keep = []
+            for c in cands:
+                bad = next((int(p.get("id", 0) or 0) for p in (c.defenders or [])
+                            if int(p.get("id", 0) or 0) in avoid), None)
+                if bad is None:
+                    keep.append(c)
+                else:
+                    self._note_verdict(c.index, why="avoid", monster=bad)
+            cands = keep
         self._cooldown = self.discover_every  # throttle regardless of outcome
         self._stamina = int(getattr(state.resources, "stamina", 0) or 0)
         self._main = int(state.main_city_index or 0)
@@ -1443,7 +1469,10 @@ class OccupyCell:
                                 for p in a.get("pawns") or []]))
                          for a in plan.armies))
             if key not in _memo:
-                _memo[key] = _raw_predict(plan)
+                pr = _memo[key] = _raw_predict(plan)
+                if pr is not None:
+                    self._note_verdict(plan.target, why="win" if pr.win else "lose",
+                                       loss=round(float(pr.loss_percent), 1))
             return _memo[key]
 
         # Selection priority: DEFENSE (claim a border cell an enemy is contesting)
@@ -1578,6 +1607,8 @@ class OccupyCell:
         self._rally = None
         self._heal = None
         self._pending = (list(plan.armies), plan.target)
+        import time as _t
+        self.last_pick = (int(plan.target), _t.time())
         self._state_ref = state
         self._land_ref = cand_by_index[plan.target].land_id
         if self.on_event:

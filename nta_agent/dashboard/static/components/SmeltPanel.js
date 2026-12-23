@@ -1,11 +1,9 @@
 import { getJSON, postJSON, usePolling } from "../api.js";
-import Collapsible from "./Collapsible.js";
 const { ref } = window.Vue;
 // Dung luyện (smelting) — the PLAYER decides: pick an exclusive equip (main) and the
 // common equips to smelt into it (1 per open slot), look at the preview, confirm.
 // The agent only sends that confirmed command; it never smelts/restores by itself.
 export default {
- components:{ Collapsible },
  setup(){
   const v=ref({mains:[],slots:0,need_lv:[14,20],smithy_lv:0,fixator:0,smelting:null,forging:null});
   const pick=ref({});      // main uid -> [vice id | "" per slot]
@@ -27,7 +25,7 @@ export default {
   }
   async function confirmSmelt(m){
    const r=await postJSON("/api/smelt/command",{action:"smelt",main_uid:m.uid,vice_ids:chosen(m)});
-   if(r&&r.ok){ clearPrev(m); say(m,"Đã gửi lệnh dung luyện — agent thực hiện ở lượt tới",true); }
+   if(r&&r.ok){ clearPrev(m); say(m,"Đã gửi lệnh dung luyện, agent thực hiện ở lượt tới",true); }
    else say(m,(r&&r.error)||"Lỗi",false);
   }
   async function restore(m){
@@ -39,44 +37,21 @@ export default {
   const candName=(m,id)=> ((m.candidates||[]).find(c=>c.id===id)||{}).name || ("#"+id);
   return { v, sel, chosen, preview, confirmSmelt, restore, prev, msg, busy, candName, clearPrev };
  },
- template:`<div class="card full"><h2>Dung luyện trang bị chuyên dụng</h2>
-  <div class="muted" style="font-size:12px;margin-bottom:6px">
-   <b>Bạn tự quyết</b>: chọn món phụ cho từng ô, xem trước rồi xác nhận — agent chỉ gửi đúng lệnh đó.
-   Món chính giữ mọi thuộc tính và thêm hiệu ứng + ½ chỉ số của món phụ; mỗi món phụ tốn 1 máy cố định.
-   Hiệu ứng dung luyện thuộc danh sách random của trận này sẽ làm <b>mỗi lần rèn lại</b> tốn thêm 1 máy cố định.
-   <br>Tiệm Rèn Lv <b>{{ v.smithy_lv }}</b> → mở <b>{{ v.slots }}</b>/2 ô (Lv{{ v.need_lv[0] }} / Lv{{ v.need_lv[1] }}) ·
-   Máy cố định: <b>{{ v.fixator }}</b>
-   <span v-if="busy()" style="color:#d29922"> · ⏳ {{ busy() }}</span></div>
-  <span v-if="!v.mains.length" class="muted">Chưa có trang bị chuyên dụng nào.</span>
-  <Collapsible v-for="m in v.mains" :key="m.uid" :id="'smelt-'+m.uid" :title="m.name"
-   :badge="'chuyên dụng · '+m.pawn_name"
-   :summary="m.effects.length+' hiệu ứng'+(m.smelted_from.length ? ' · đã dung luyện '+m.smelted_from.length+' món' : '')">
-   <div style="font-size:12px;margin-top:2px">
-    <div v-for="(e,i) in m.effects" :key="i">• {{ e.text }}
-     <span v-if="e.smelted" class="muted">(dung luyện từ {{ candName(m,e.from) }}<span v-if="m.pool.includes(e.type)"> · trong danh sách → +1 máy cố định/lần rèn</span>)</span></div></div>
-   <div v-if="!v.slots" class="muted" style="font-size:12px;margin-top:4px">Tiệm Rèn cần Lv{{ v.need_lv[0] }} để dung luyện.</div>
-   <div v-else style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;font-size:13px">
-    <label v-for="(x,i) in sel(m)" :key="i">Ô {{ i+1 }}
-     <select v-model="sel(m)[i]" @change="clearPrev(m)" style="max-width:640px;background:var(--panel, #161b22);color:inherit;border:1px solid var(--border, #30363d)">
-      <option value="">— trống —</option>
-      <option v-for="c in m.candidates" :key="c.uid" :value="String(c.id)"
-       :disabled="sel(m).some((y,j)=>j!==i && y===String(c.id))">
-       {{ c.name }}{{ c.in_pool ? " ★" : "" }} — {{ c.effects.map(e=>e.text).join("; ") }}</option>
-     </select></label>
-    <button @click="preview(m)" :disabled="!chosen(m).length">Xem trước</button>
-    <button v-if="m.smelted_from.length" @click="restore(m)" :disabled="!!busy()">Khôi phục</button></div>
-   <div v-if="prev[m.uid]" style="font-size:12px;margin-top:4px;padding:6px;border:1px dashed var(--border, #30363d);border-radius:6px">
-    <div><b>Sau khi dung luyện</b> (thay các hiệu ứng dung luyện cũ):</div>
-    <div v-for="(a,i) in prev[m.uid].added" :key="i">+ {{ a.text }}
-     <span v-if="a.in_pool" style="color:#d29922">(trong danh sách random → +1 máy cố định/lần rèn)</span></div>
-    <div v-if="prev[m.uid].stats.hp || prev[m.uid].stats.attack" class="muted">
-     + chỉ số: <span v-if="prev[m.uid].stats.hp">Máu +{{ prev[m.uid].stats.hp }} </span><span v-if="prev[m.uid].stats.attack">Công +{{ prev[m.uid].stats.attack }}</span></div>
-    <div>Tốn ngay: <b>{{ prev[m.uid].fixator_cost }}</b> máy cố định · mỗi lần rèn lại sau đó: <b>{{ prev[m.uid].fixator_per_recast }}</b></div>
-    <div v-if="prev[m.uid].unchanged" style="color:#d29922">Giống hệt dung luyện hiện tại — không đổi gì.</div>
-    <div style="margin-top:4px;display:flex;gap:8px">
-     <button @click="confirmSmelt(m)" :disabled="!!busy() || prev[m.uid].unchanged">Xác nhận dung luyện</button>
-     <button @click="clearPrev(m)">Huỷ</button></div></div>
-   <div v-if="msg[m.uid]" style="font-size:12px;margin-top:4px" :style="{color: msg[m.uid].ok ? '#199e70' : '#da3633'}">{{ msg[m.uid].t }}</div>
-  </Collapsible>
- </div>`
+ template:`<section class="pn"><h2>Dung luyện</h2>
+  <p class="mu" style="margin:4px 0 8px">Bạn tự quyết: chọn món phụ, xem trước, rồi xác nhận. Món chính giữ mọi thuộc tính, thêm hiệu ứng và một nửa chỉ số của món phụ; mỗi món phụ tốn 1 máy cố định.
+   Tiệm Rèn cấp {{ v.smithy_lv }} mở {{ v.slots }} trên 2 ô<template v-if="v.slots<2"> (cần cấp {{ v.need_lv[v.slots] }} để mở ô {{ v.slots+1 }})</template>. Đang có {{ v.fixator }} máy cố định.<span v-if="busy()" class="warn"> Tiệm Rèn {{ busy() }}.</span></p>
+  <p v-if="!v.mains.length" class="mu li">Chưa có trang bị chuyên dụng nào.</p>
+  <div v-for="m in v.mains" :key="m.uid" class="li col" style="gap:10px"><div><b>{{ m.name }}</b> <span class="tag">{{ m.pawn_name }}</span>
+    <div v-for="(e,i) in m.effects" :key="i" style="margin-top:4px">{{ e.text }} <span v-if="e.smelted" class="mu">(dung luyện từ {{ candName(m,e.from) }}<template v-if="m.pool.includes(e.type)">, mỗi lần rèn tốn thêm 1 máy cố định</template>)</span></div></div>
+   <template v-if="v.slots"><label v-for="(x,i) in sel(m)" :key="i" class="col" style="gap:6px">Món phụ cho ô {{ i+1 }}
+     <select v-model="sel(m)[i]" @change="clearPrev(m)" style="width:100%"><option value="">Để trống</option>
+      <option v-for="c in m.candidates" :key="c.uid" :value="String(c.id)" :disabled="sel(m).some((y,j)=>j!==i && y===String(c.id))">{{ c.name }}: {{ c.effects.map(e=>e.text).join("; ") }}{{ c.in_pool ? " (làm rèn lại tốn thêm máy cố định)" : "" }}</option></select></label>
+    <div class="row tight"><button @click="preview(m)" :disabled="!chosen(m).length">Xem trước</button><button v-if="m.smelted_from.length" @click="restore(m)" :disabled="!!busy()">Khôi phục trước dung luyện</button></div></template>
+   <div v-if="prev[m.uid]" class="inset col" style="gap:10px"><div><b>Sau khi dung luyện</b> <span class="mu">(thay các hiệu ứng dung luyện cũ)</span>
+     <div v-for="(a,i) in prev[m.uid].added" :key="i">Thêm {{ a.text }}<span v-if="a.in_pool" class="warn"> (mỗi lần rèn lại tốn thêm 1 máy cố định)</span></div>
+     <div v-if="prev[m.uid].stats.hp">Máu thêm {{ prev[m.uid].stats.hp }}</div><div v-if="prev[m.uid].stats.attack">Công thêm {{ prev[m.uid].stats.attack }}</div>
+     <span class="mu">Tốn ngay {{ prev[m.uid].fixator_cost }} máy cố định. Mỗi lần rèn lại sau đó tốn {{ prev[m.uid].fixator_per_recast }}.</span></div>
+    <p v-if="prev[m.uid].unchanged" class="warn">Giống hệt dung luyện hiện tại, không đổi gì.</p>
+    <div class="row tight"><button class="go" @click="confirmSmelt(m)" :disabled="!!busy() || prev[m.uid].unchanged">Xác nhận dung luyện</button><button @click="clearPrev(m)">Hủy</button></div></div>
+   <span v-if="msg[m.uid]" role="status" :class="msg[m.uid].ok?'good':'bad'">{{ msg[m.uid].t }}</span></div></section>`
 };

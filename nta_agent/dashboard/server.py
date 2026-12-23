@@ -645,7 +645,9 @@ def read_profile_view(cfg) -> dict:
             "build": profile.build,
             "leveling": getattr(profile, "leveling", {}),
             # the player's occupy switches the dashboard shows (Giữ biên)
-            "occupy": {"defend_border": bool((profile.occupy or {}).get("defend_border", False))},
+            # and the loss they allow (why a cell was left alone)
+            "occupy": {"defend_border": bool((profile.occupy or {}).get("defend_border", False)),
+                       "max_loss": float((profile.occupy or {}).get("max_loss", 0) or 0)},
             "names": {str(k): v for k, v in names.items()},
             "catalogue": catalogue}
 
@@ -659,6 +661,60 @@ def read_territory_view(cfg) -> dict:
              for f in (st.get("forts") or [])]
     return {"main_city": st.get("main_city_index", 0), "forts": forts,
             "garrisons": st.get("garrisons") or [], "map_width": mw}
+
+
+LAND_MARGIN = 30       # cells around our land whose level the map shows
+_LAND_CACHE: dict = {}  # {"key": (map, box), "view": {...}}
+
+
+def read_land_view(cfg, world=None) -> dict:
+    """Level and resource of every cell around our land, one character a cell (rows from
+    ``y0`` up): '.' impassable, '0' no resource, 'A'.. = (type 0 food, 1 wood, 2 stone) * 5 +
+    level - 1. Static map data shipped with the game: no request is sent."""
+    f = read_forts_view(cfg)
+    pts = [(int(c[0]), int(c[1])) for c in f["owned_cells"]]
+    if not pts:
+        return {"t": ""}
+    mw = int(read_state(cfg.snapshot_path).get("map_width") or 600)
+    edge = pts + [(int(c[0]), int(c[1])) for c in f["frontier"]]
+    x0 = max(0, min(p[0] for p in edge) - LAND_MARGIN)
+    x1 = min(mw - 1, max(p[0] for p in edge) + LAND_MARGIN)
+    y0 = max(0, min(p[1] for p in edge) - LAND_MARGIN)
+    y1 = min(mw - 1, max(p[1] for p in edge) + LAND_MARGIN)
+    if world is None:
+        from nta_agent.execution.worldmap import shared_world
+        world = shared_world()
+    owned = [y * mw + x for x, y in pts]
+    if world.match_ratio(owned) < 0.9 and (not world.detect(owned)
+                                           or world.match_ratio(owned) < 0.9):
+        return {"t": ""}          # none of the shipped maps is this match's
+    key = (world.name, x0, x1, y0, y1)
+    if _LAND_CACHE.get("key") != key:
+        out = []
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                row = world.land(y * mw + x)
+                kind, lv = int(row.get("type", 0) or 0), int(row.get("lv", 0) or 0)
+                if row.get("occupy") != 1:
+                    out.append(".")
+                elif kind in (3, 4, 5) and 1 <= lv <= 5:
+                    out.append(chr(65 + (kind - 3) * 5 + lv - 1))
+                else:
+                    out.append("0")
+        _LAND_CACHE.update(key=key, view={"x0": x0, "x1": x1, "y0": y0, "y1": y1,
+                                          "t": "".join(out)})
+    return _LAND_CACHE["view"]
+
+
+def read_activity(cfg) -> dict:
+    """What each army is doing (activity.json, written by the agent every tick)."""
+    try:
+        d = json.loads(Path(cfg.activity_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    base = {"updated_at": 0, "armies": {}, "marches": {}, "rally": None, "cells": {},
+            "pick": None}
+    return {**base, **d} if isinstance(d, dict) else base
 
 
 def read_forts_view(cfg) -> dict:
@@ -1161,26 +1217,14 @@ _BUILD_ECODE = {"500013": "đã có trong hàng đợi xây", "500014": "hàng �
 def read_build_rejections(cfg, n: int = 5) -> list[dict]:
     """The latest build_rejected events (issue #82): what the server refused and why,
     newest first, with the building's name."""
-    try:
-        lines = Path(cfg.event_log_path).read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
     names = load_build_names()
     out: list[dict] = []
-    for line in reversed(lines):
-        if '"build_rejected"' not in line:
-            continue
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
+    for e in reversed(tail_events(cfg.event_log_path, n, only="build_rejected")):
         d = e.get("detail") or {}
         bid = int(d.get("build_id") or 0)
         out.append({"ts": e.get("ts"), "kind": d.get("kind"), "build_id": bid,
                     "name": build_label(names, bid), "ecode": d.get("ecode"),
                     "reason": _BUILD_ECODE.get(str(d.get("ecode")), "")})
-        if len(out) >= n:
-            break
     return out
 
 
@@ -1303,6 +1347,9 @@ class DashboardServer(ThreadingHTTPServer):
     # answer at random (2026-12-20: an old dashboard kept running the agent on stale
     # code). Bind exclusively so a second start fails instead.
     allow_reuse_address = os.name != "nt"
+    # The page loads ~25 modules at once. With the default queue of 5 Windows refuses the
+    # overflow, one module goes missing and the page stays blank (11 of 20 loads measured).
+    request_queue_size = 128
 
     def server_bind(self):
         import socket
@@ -1378,7 +1425,8 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 n = 50
             n = max(1, min(n, 500))
-            self._json(200, tail_events(cfg.event_log_path, n))
+            skip = [k for k in q.get("skip", [""])[0].split(",") if k]
+            self._json(200, tail_events(cfg.event_log_path, n, skip))
         elif parsed.path == "/api/update/log":
             from nta_agent import paths
             try:
@@ -1398,6 +1446,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, read_profile_view(cfg))
         elif parsed.path == "/api/territory":
             self._json(200, read_territory_view(cfg))
+        elif parsed.path == "/api/activity":
+            self._json(200, read_activity(cfg))
+        elif parsed.path == "/api/land":
+            self._json(200, read_land_view(cfg))
         elif parsed.path == "/api/forts":
             self._json(200, read_forts_view(cfg))
         elif parsed.path == "/api/lobby":

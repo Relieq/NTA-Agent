@@ -22,3 +22,9 @@ def test_serve_static_rejects_unknown_extension():
 def test_serve_static_missing_file_404():
     code, _ctype, _body = serve_static("nope-not-here.js")
     assert code == 404
+
+
+def test_a_burst_of_module_requests_is_not_refused():
+    # the page asks for ~25 files at once; the default queue of 5 lost some and left it blank
+    from nta_agent.dashboard.server import DashboardServer
+    assert DashboardServer.request_queue_size >= 64

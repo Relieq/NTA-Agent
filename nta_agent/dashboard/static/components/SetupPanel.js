@@ -25,28 +25,14 @@ export default {
   onMounted(load);
   return { s, running, msg, run, runAll, override };
  },
- template:`<div class="card full"><h2>Thiết lập lần đầu</h2>
-  <div style="background:#3a2a05;border:1px solid #e3b341;color:#f5d98a;padding:6px 10px;border-radius:6px;font-size:12px;margin-bottom:8px">
-   ⚠ Dùng bot có thể vi phạm điều khoản game và dẫn tới <b>khoá tài khoản</b> — bạn tự chịu rủi ro.
-   Mỗi tài khoản chỉ có <b>một phiên</b>: khi agent chạy, game trong giả lập sẽ bị đăng xuất.</div>
-  <div class="muted" style="font-size:12px;margin-bottom:6px">
-   Mở LDPlayer (đã bật root + ADB) và đăng nhập game trước. Chạy từng bước theo thứ tự;
-   hướng dẫn chi tiết ở README đi kèm.</div>
-  <table style="width:100%;font-size:13px;border-collapse:collapse">
-   <tr v-for="(st,i) in s.steps" :key="st.name" style="border-top:1px solid var(--border,#30363d)">
-    <td style="padding:6px 6px 6px 0;width:24px">{{ st.ok ? "✅" : (st.ran ? "❌" : "⬜") }}</td>
-    <td style="padding:6px 8px 6px 0"><b>{{ i+1 }}. {{ st.title }}</b>
-     <div class="muted" style="font-size:12px">{{ st.detail }}</div>
-     <div v-if="st.hint && st.ran" style="font-size:12px;color:#f5d98a">➜ {{ st.hint }}
-      <span class="muted">(README: {{ st.doc.split('#')[1] }})</span></div></td>
-    <td style="text-align:right;white-space:nowrap">
-     <button :disabled="!!running" @click="run(st.name)">{{ running===st.name ? "⏳" : (st.ok ? "Chạy lại" : "Chạy") }}</button>
-     <button v-if="st.overridable && st.ran" :disabled="!!running" @click="override(st.name)">Bỏ qua</button></td>
-   </tr></table>
-  <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
-   <button :disabled="!!running" @click="runAll">▶ Chạy tất cả</button>
-   <b v-if="s.ready" style="color:#199e70">Sẵn sàng — bấm ▶ Start ở góc trên.</b>
-   <span v-else-if="s.packaged" class="muted">Start bị khoá tới khi mọi bước ✅.</span>
-   <span v-if="msg" style="color:#da3633;font-size:12px">{{ msg }}</span></div>
- </div>`
+ template:`<section class="pn"><h2>Thiết lập lần đầu</h2>
+  <p class="warn" style="margin:6px 0 8px">Dùng bot có thể vi phạm điều khoản game và dẫn tới khóa tài khoản, bạn tự chịu rủi ro. Mỗi tài khoản chỉ có một phiên: khi agent chạy, game trong giả lập sẽ bị đăng xuất.</p>
+  <p class="mu" style="margin-bottom:8px">Mở LDPlayer (đã bật root và ADB), đăng nhập game trước, rồi chạy từng bước theo thứ tự. Hướng dẫn chi tiết ở README đi kèm.</p>
+  <div v-for="(st,i) in s.steps" :key="st.name" class="li row apart" style="padding:8px 0"><span style="flex:1 1 220px;overflow-wrap:anywhere">{{ i+1 }}. {{ st.title }}<br><span class="mu">{{ st.detail }}</span>
+    <template v-if="st.hint && st.ran"><br><span class="warn">{{ st.hint }}</span> <span class="mu">(README: {{ st.doc.split("#")[1] }})</span></template></span>
+   <span class="row" style="gap:10px"><span :class="st.ok?'good':st.ran?'bad':'mu'">{{ st.ok ? "Đạt" : st.ran ? "Lỗi" : "Chưa chạy" }}</span>
+    <button class="sm" :disabled="!!running" @click="run(st.name)">{{ running===st.name ? "Đang chạy…" : st.ok ? "Chạy lại" : "Chạy" }}</button>
+    <button v-if="st.overridable && st.ran" class="sm" :disabled="!!running" @click="override(st.name)">Bỏ qua</button></span></div>
+  <div class="row end" style="padding-top:14px"><button :disabled="!!running" @click="runAll">Chạy tất cả các bước</button>
+   <span v-if="msg" class="bad">{{ msg }}</span><span v-else-if="s.ready" class="good">Sẵn sàng, bấm Bật ở góc trên.</span><span v-else-if="s.packaged" class="mu">Nút Bật bị khóa tới khi mọi bước đạt.</span></div></section>`
 };

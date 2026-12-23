@@ -1,0 +1,80 @@
+import { getJSON, usePolling } from "../api.js";
+import { live, alive, landOf } from "../live.js";
+import { num, dur, xy, list, clocks, doing, troops, eventLine, QUIET } from "../words.js";
+import DecisionsPanel from "./DecisionsPanel.js";
+const { ref, computed } = window.Vue;
+const SMALL=[["iron","sắt"],["exp_book","sách kinh nghiệm"],["gold","vàng"],["fixator","máy cố định"],["up_scroll","quyển trục"],["stamina","thể lực"]];
+const FREE=[["gold","Vàng miễn phí"],["token","Token chiến"],["newbie","Gói tân thủ"]];
+const DAY=[["guide_tasks","Nhiệm vụ hướng dẫn"],["today_tasks","Nhiệm vụ hôm nay"],["other_tasks","Nhiệm vụ khác"]];
+export default {
+ components:{ DecisionsPanel }, emits:["go"],
+ setup(){
+  const events=ref([]), free=ref({next:{},today:{}}), rejected=ref([]);
+  usePolling(async ()=>{ const e=await getJSON("/api/events?n=8&skip="+[...QUIET].join(",")); if(Array.isArray(e)) events.value=e; },4000);
+  usePolling(async ()=>{ const f=await getJSON("/api/free-rewards"); if(f) free.value=f;
+   const r=await getJSON("/api/build/rejections"); if(Array.isArray(r)) rejected.value=r; },10000);
+  const S=computed(()=>live.state||{}), R=computed(()=>S.value.resources||{});
+  const stocks=computed(()=>[["cereal","Lương",S.value.granary_cap],["timber","Gỗ",S.value.warehouse_cap],["stone","Đá",S.value.warehouse_cap]].map(([k,name,cap])=>{
+   const have=R.value[k]||0, rate=(S.value.production||{})[k]||0, full=cap>0 && have>=cap;
+   return { name, have:num(have), cap: cap ? num(cap) : "?", pct:(cap ? Math.min(100,have/cap*100) : 0)+"%", full,
+    note: full ? "Đã đầy, sản xuất thêm "+num(rate)+" mỗi giờ sẽ mất" : rate>0 && cap ? "Thêm "+num(rate)+" mỗi giờ, đầy sau "+dur((cap-have)/rate*3600) : "" }; }));
+  const fullNames=computed(()=>stocks.value.filter(s=>s.full).map(s=>s.name.toLowerCase()));
+  const rally=computed(()=>live.act&&live.act.rally), rallyLv=computed(()=>{ const r=rally.value, l=r&&landOf(r.xy[0],r.xy[1]); return l ? l.lv : 0; });
+  const rows=computed(()=>live.armies.map(a=>({ uid:a.uid, name:a.name||a.uid, troops:troops(a), ...doing(a, alive()?live.act:null, live.now, rallyLv.value, S.value.map_width) })));
+  const n=(s)=>live.armies.filter(a=>Number(a.state)===s).length;
+  const head=computed(()=>{
+   const r=rally.value, go=n(1), hit=n(2);
+   if(!alive()) return ["Agent đang dừng", "Số liệu dưới đây là của lần chạy trước."];
+   if(live.status.engine==="PAUSED") return ["Agent đang tạm dừng", "Agent vẫn đọc dữ liệu nhưng không ra lệnh nào."];
+   if(r && r.members.length){ const here=r.members.filter(m=>m.arrived).map(m=>m.name), late=r.members.filter(m=>!m.arrived).map(m=>m.name);
+    return [r.members.length+" đội đang hội quân đánh ô "+(rallyLv.value?"cấp "+rallyLv.value+" ":"")+"tại "+xy(r.xy),
+     [here.length ? list(here)+" đã tới" : "", late.length ? list(late)+" chưa tới" : ""].filter(Boolean).join(", ")+"."]; }
+   if(hit) return [hit+" đội đang đánh", go ? go+" đội khác đang hành quân." : ""];
+   if(go) return [go+" đội đang hành quân", ""];
+   return live.armies.length ? ["Các đội đang rảnh", "Agent chọn ô mới sau mỗi lượt quét."] : ["Chưa có dữ liệu đội quân", ""]; });
+  const recent=computed(()=>events.value.slice().reverse().map(e=>({t:clocks(e.ts), text:eventLine(e)[1]})));
+  const threat=computed(()=>((live.intel||{}).threats||{}).summary||{});
+  const defend=computed(()=>!!((live.profile||{}).occupy||{}).defend_border);
+  const queue=computed(()=>(S.value.build_queue||[]).map(b=>({ name:((live.profile||{}).names||{})[b.id]||"Công trình "+b.id, lv:b.lv,
+   left:b.endAt ? b.endAt/1000-live.now : (b.surplusTime||0)/1000 })));
+  const rewards=computed(()=>{ const nx=free.value.next||{}, w=(free.value.today||{}).wheel;
+   return [["Vòng quay hôm nay",(w??"?")+" trên 10"],...FREE.map(([k,t])=>[t, !nx[k] ? "chưa rõ" : nx[k]<=live.now ? "tới lượt nhận" : "sau "+dur(nx[k]-live.now)]),
+    ...DAY.filter(([k])=>((S.value.player||{})[k]||0)>0).map(([k,t])=>[t,S.value.player[k]+" chưa nhận"])]; });
+  const justRejected=computed(()=>rejected.value.filter(r=>live.now-r.ts<3600).length);
+  return { live, num, dur, R, SMALL, stocks, fullNames, rows, n, head, recent, threat, defend, queue, S, rewards, justRejected };
+ },
+ template:`<div class="col big">
+  <div class="col" style="gap:6px"><h1>{{ head[0] }}</h1><p v-if="head[1]" class="mu lead">{{ head[1] }}</p></div>
+  <section aria-label="Tài nguyên" class="stocks">
+   <div v-for="r in stocks" :key="r.name" class="col" style="gap:6px"><div class="row apart" style="gap:4px"><span>{{ r.name }}</span>
+     <span><b style="font-size:18px">{{ r.have }}</b> <span class="mu">/ {{ r.cap }}</span></span></div>
+    <div class="bar" :class="{full:r.full}"><i :style="{width:r.pct}"></i></div><span class="mu">{{ r.note }}</span></div>
+   <div class="small"><div v-for="[k,t] in SMALL" :key="k"><b>{{ num(R[k]) }}</b> <span class="mu">{{ t }}</span></div></div></section>
+  <div class="split">
+   <div class="col big wide">
+    <section class="pn"><div class="row apart" style="margin-bottom:8px"><h2>Các đội đang làm gì</h2>
+      <span class="mu">{{ n(1) }} đang hành quân, {{ n(2) }} đang đánh, trên {{ rows.length }} đội</span></div>
+     <div v-for="a in rows" :key="a.uid" class="li" style="display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline">
+      <b style="flex:0 0 72px">{{ a.name }}</b><span class="mu" style="flex:0 1 230px">{{ a.troops }}</span>
+      <span style="flex:1 1 250px"><span style="font-weight:500" :class="a.tone">{{ a.text }}</span><template v-if="a.why"><br><span class="mu">{{ a.why }}</span></template></span>
+      <span>{{ a.left }}</span></div>
+     <p v-if="!rows.length" class="mu li">Chưa có đội nào.</p></section>
+    <section class="pn"><div class="row apart" style="margin-bottom:8px"><h2>Vừa xảy ra</h2><button class="sm" @click="$emit('go','log')">Xem nhật ký</button></div>
+     <div v-for="(e,i) in recent" :key="i" class="li" style="display:flex;gap:16px;overflow-wrap:anywhere"><span class="mu" style="flex:0 0 64px">{{ e.t }}</span><span style="min-width:0">{{ e.text }}</span></div>
+     <p v-if="!recent.length" class="mu li">Chưa có sự kiện nào.</p></section></div>
+   <div class="col big side">
+    <DecisionsPanel/>
+    <section class="pn col" style="gap:12px"><h2>Cần để ý</h2>
+     <div v-if="fullNames.length"><b class="warn">Kho {{ fullNames.join(" và kho ") }} đã đầy</b><br><span class="mu">Sản xuất thêm sẽ mất cho tới khi dùng bớt.</span></div>
+     <div v-if="threat.count"><b class="bad">{{ threat.inside_count ? threat.inside_count+" điểm địch đã lọt vào trong đất mình" : threat.count+" điểm địch chạm biên" }}</b><br>
+      <span class="mu">{{ threat.count }} điểm chạm biên, gần thành nhất {{ threat.nearest_dist }} ô. Giữ biên đang {{ defend ? "bật" : "tắt" }}.</span></div>
+     <div v-if="justRejected"><b class="warn">Game từ chối xây {{ justRejected }} lần trong 1 giờ qua</b><br><span class="mu">Xem lý do ở trang Xây dựng.</span></div>
+     <p v-if="!fullNames.length && !threat.count && !justRejected" class="mu">Không có gì bất thường.</p>
+     <div class="row"><button @click="$emit('go','territory')">Xem bản đồ</button><button @click="$emit('go','advice')">Xem khuyến nghị</button></div></section>
+    <section class="pn"><h2 style="margin-bottom:8px">Đang xây ({{ queue.length }}/{{ S.build_queue_slots||0 }})</h2>
+     <div v-for="(b,i) in queue" :key="i" class="li"><b>{{ b.name }} lên cấp {{ b.lv }}</b><br><span class="mu">{{ b.left>0 ? "Còn "+dur(b.left) : "Sắp xong" }}</span></div>
+     <div v-if="queue.length<(S.build_queue_slots||0)" class="li mu">Còn trống {{ S.build_queue_slots-queue.length }} chỗ trong hàng đợi</div></section>
+    <section class="pn"><h2 style="margin-bottom:8px">Phần thưởng và nhiệm vụ</h2>
+     <div v-for="r in rewards" :key="r[0]" class="li row apart" style="padding:8px 0"><span>{{ r[0] }}</span><span class="mu">{{ r[1] }}</span></div>
+     <p class="mu end" style="padding-top:10px">Agent tự nhận các phần thưởng này.</p></section></div></div></div>`
+};

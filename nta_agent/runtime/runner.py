@@ -550,6 +550,14 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         p.write_text(json.dumps(health.status(session.last_activity), ensure_ascii=False),
                      encoding="utf-8")
 
+    def _write_activity(state):   # army activity, marches, rally, cell verdicts (dashboard)
+        import json as _json
+
+        from nta_agent.runtime.activity import build_activity, write_activity
+        armies = _json.loads(cfg.armies_path.read_text(encoding="utf-8"))
+        write_activity(cfg.activity_path, build_activity(
+            state, armies, router=router, occupy=_occupy_rule, trip=_level_trip.active()))
+
     def on_tick(i, fired, state):
         # FIRST: a new match drops the old armies / dig / buffers state before anything acts on it
         # (dig.tick used to run first and, on the previous match's dig, blocked the loop for minutes)
@@ -572,6 +580,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         if rescue is not None and read_mode(cfg.control_path) != "pause":
             _safe(rescue.tick, state)
         run_services(state, cfg, service, brain, forts, _safe, observer=observer)
+        _safe(_write_activity, state)
         if read_mode(cfg.control_path) != "pause":
             _safe(free_rewards.tick, state)
 
