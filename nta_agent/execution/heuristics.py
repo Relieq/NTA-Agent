@@ -426,6 +426,7 @@ class OccupyCell:
     _group_target_v: object = None     # (cell, locked_at)
     level_trip: object = None          # LevelTrip: one army home leveling, the rest strike
     _group_loaded: bool = False
+    _group_lock: object = None         # uids the lock counts on (None = unknown)
     _stage_block: dict = field(default_factory=dict)  # gather cell -> retry-after (it was full)
     _group_skip: dict = field(default_factory=dict)  # cell -> retry-after (hard / gave up)
     _leveling_away: set = field(default_factory=set)  # group armies with pawns in the leveling queue
@@ -576,13 +577,17 @@ class OccupyCell:
             return False
         return lv >= 3 and need > 0 and int(self._stamina or 0) >= need
 
-    def _expansion_select(self, cands, plans_for, predict, mode):
+    def _expansion_select(self, cands, plans_for, predict, mode, starts=None):
         """Pick the winnable target that best fits the expansion pattern.
 
         Respects the same max_loss cap as farming; ranks survivors by the
         preset's key (spiral: least exposure; octopus: richest land; hybrid).
+
+        ``starts``: cells where the armies that may be sent stand. They bound how near
+        any plan for a cell can be, so equally good cells are tried nearest first and the
+        search stops once no other cell can beat the pick. None = unknown: try them all.
         """
-        from nta_agent.execution.advisor import best_plan
+        from nta_agent.execution.advisor import Plan
         from nta_agent.execution.expansion import land_value, sort_key
         cfg = self._config()
         max_loss = float(self.profile.occupy.get("max_loss", 0) or 0) if self.profile else 0.0
@@ -603,23 +608,55 @@ class OccupyCell:
         groups: dict = {}
         for c in cands:
             groups.setdefault(head(c), []).append(c)
+        # Inside one head: lowest loss, then nearest, then discovery order. A cell can't be
+        # nearer than the nearest army is to it, so walk the cells by that bound: with a
+        # 0-loss win in hand every cell further away is settled without a sim (live
+        # 2026-12-23: 308 sims, 181 s, for a pick the nearest cells already held).
+        def bound(c):
+            if not starts:
+                return 0.0
+            return min(self._plan_dist(Plan(armies=[{"index": i}], target=c.index, label="",
+                                            prediction=None)) for i in starts)
+
         for key in sorted(groups):
-            scored = []
-            for c in groups[key]:
-                plan = best_plan([c], plans_for, predict, distance=self._plan_dist)
-                if plan is None or not plan.prediction.win:
-                    continue
-                if plan.prediction.loss_percent > max_loss:
-                    continue
-                # Final tiebreak: prefer the NEAREST cell. Among cells that tie on the
-                # key — very common when many 0-loss cells share it — the nearest is
-                # chosen; without it the pick fell to discovery order and could chase a
-                # far cell that then loops on bridging (observed skip bug).
-                scored.append((plan.prediction.loss_percent, self._plan_dist(plan), plan))
-            if scored:
-                scored.sort(key=lambda t: (t[0], t[1]))
-                return scored[0][2]
+            best = None                       # ((loss, dist, discovery order), plan)
+            walk = sorted((bound(c), n, c) for n, c in enumerate(groups[key]))
+            for low, n, c in walk:
+                if best is not None and best[0][0] <= 0 and low > best[0][1]:
+                    break
+                # the nearest, then the smallest force first: the first clean one is this
+                # cell's best plan (same order as advisor.best_plan)
+                plans = sorted(((self._plan_dist(p), len(p.armies), k, p)
+                                for k, p in enumerate(plans_for(c.index))),
+                               key=lambda t: t[:3])
+                mine = None
+                for dist, size, _k, plan in plans:
+                    pred = predict(plan)
+                    if pred is None or not pred.win or pred.loss_percent > max_loss:
+                        continue
+                    if mine is None or (pred.loss_percent, dist, size) < mine[0]:
+                        plan.prediction = pred
+                        mine = ((pred.loss_percent, dist, size), plan)
+                    if pred.loss_percent <= 0:
+                        break
+                if mine is not None:
+                    rank = (mine[0][0], mine[0][1], n)
+                    if best is None or rank < best[0]:
+                        best = (rank, mine[1])
+            if best is not None:
+                return best[1]
         return None
+
+    @staticmethod
+    def _idle_cells(actions, excluded) -> set[int] | None:
+        """Where the armies that may attack now stand; None when that is unknown."""
+        from nta_agent.execution.army_health import is_idle
+        try:
+            return {int(a.get("index", 0) or 0) for a in actions.get_player_armys()
+                    if is_idle(a) and a.get("pawns")
+                    and str(a.get("uid")) not in excluded} or None
+        except Exception:
+            return None
 
     def _select_idle(self, actions, i, locked):
         """Idle, unlocked armies that can attack cell ``i``. Returns [] when the cell
@@ -738,7 +775,8 @@ class OccupyCell:
         except Exception:
             return set()
 
-    def _dig_select(self, cands, plans_for, predict, cell, all_armies=None, busy_pawns=()):
+    def _dig_select(self, cands, plans_for, predict, cell, all_armies=None, busy_pawns=(),
+                    expected=None):
         """Dig: attack only the planned next cell (DigService), only with the dig
         group (the active formation = farm group), within ``occupy.max_loss``.
 
@@ -748,7 +786,8 @@ class OccupyCell:
         (returns ``"gather"``, the move is in ``self._rally``). Only the whole
         group, assembled, can call a cell hard (``dig_hard_sink``) — a lone army
         losing proves nothing (live 2026-09-25: that re-routed the dig every
-        minute)."""
+        minute). ``expected``: the armies this cell was picked for — one that is away but
+        not among them is not waited for."""
         from nta_agent.execution.advisor import best_plan
         from nta_agent.execution.army_health import is_idle
         cand = next((c for c in cands if c.index == cell), None)
@@ -759,7 +798,7 @@ class OccupyCell:
         members = [a for a in (all_armies or [])
                    if str(a.get("uid")) in grp and (a.get("pawns") or [])
                    and str(a.get("uid")) not in away_now]
-        someone_away = bool(grp & away_now)
+        someone_away = bool(grp & away_now & (expected if expected is not None else grp))
         busy_pawns = {str(u) for u in (busy_pawns or ())}
 
         def busy(a) -> bool:  # marching/fighting, recruiting, reviving or leveling
@@ -898,7 +937,10 @@ class OccupyCell:
                                if str(a.get("uid")) in grp
                                and any(str(p.get("uid")) in lv_pawns
                                        for p in a.get("pawns") or [])}
-        if self._group_target is not None and self._leveling_away:
+        # Only an army the lock counts on matters: Đội 2 leveling at home for 80 min made
+        # every sweep drop and re-take the very same lock (live 2026-12-23).
+        if (self._group_target is not None and self._leveling_away
+                and (self._group_lock is None or self._leveling_away & self._group_lock)):
             cell, _at = self._group_target
             self._group_target = None           # re-pick with the armies at hand
             say("group_strike_drop", cell, why="một đội đang nâng cấp")
@@ -940,6 +982,7 @@ class OccupyCell:
                     break
                 checked += 1
                 if self._whole_group_wins(c, members, predict, max_loss):
+                    self._group_lock = {str(a.get("uid")) for a in members}
                     self._group_target = (int(c.index), now)
                     say("group_strike", int(c.index), lv=self._land_lv(c),
                         armies=[a.get("name") or a.get("uid") for a in members])
@@ -968,7 +1011,8 @@ class OccupyCell:
         sink, self.dig_hard_sink = self.dig_hard_sink, hard.append
         try:
             res = self._dig_select(cands, plans_for, predict, cell, all_armies=all_armies,
-                                   busy_pawns=leveling_pawn_uids(state))
+                                   busy_pawns=leveling_pawn_uids(state),
+                                   expected=self._group_lock)
         finally:
             self.dig_hard_sink = sink
         if hard:                               # the assembled group still can't: leave it
@@ -1072,6 +1116,8 @@ class OccupyCell:
                     v = json.loads(Path(self.group_state_path).read_text(encoding="utf-8"))
                     if v:
                         self._group_target_v = (int(v[0]), float(v[1]))
+                        if len(v) > 2 and v[2]:
+                            self._group_lock = {str(u) for u in v[2]}
                 except Exception:
                     pass
         return self._group_target_v
@@ -1080,11 +1126,13 @@ class OccupyCell:
     def _group_target(self, value):
         self._group_loaded = True
         self._group_target_v = value
+        if value is None:
+            self._group_lock = None
         if self.group_state_path is not None:
             try:
                 import json
                 Path(self.group_state_path).write_text(
-                    json.dumps(list(value) if value else None), encoding="utf-8")
+                    json.dumps([*value, sorted(self._group_lock or ())] if value else None), encoding="utf-8")
             except Exception:
                 pass
 
@@ -1438,7 +1486,9 @@ class OccupyCell:
             else:
                 if g == "wait":                # the group is kept for its target
                     reserved.update(self._dig_group())
-                plan = self._expansion_select(cands, plans_for, predict, mode)
+                plan = self._expansion_select(
+                    cands, plans_for, predict, mode,
+                    starts=self._idle_cells(actions, reserved | off_limits))
                 kind = f"expansion:{mode}"
         elif loot_on:
             plan = self._farm_select(cands, plans_for, predict, state)
