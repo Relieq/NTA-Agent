@@ -6,17 +6,24 @@ so callers can fall back to the cheap stats predictor without crashing the loop.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
 import subprocess
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 from nta_agent import paths
 
 _DEFAULT_SERVER = paths.app_dir() / "tools" / "battlesim" / "server.js"
+
+
+# Forecasts remembered per bridge. Kept in memory only, bounded, and not for ever.
+CACHE_MAX = 4000
+CACHE_TTL_S = 6 * 3600.0
 
 
 class SimUnavailable(Exception):
@@ -45,9 +52,13 @@ class SimBridge:
         self._reader: threading.Thread | None = None
         self._next_id = 0
         self._lock = threading.Lock()
+        self._cache: OrderedDict[str, tuple[float, str]] = OrderedDict()
+        self._cache_lock = threading.Lock()
 
     # ---- lifecycle ------------------------------------------------------ #
     def _spawn(self) -> None:
+        with self._cache_lock:        # a new sidecar may hold a new engine / new config
+            self._cache.clear()
         try:
             self._proc = subprocess.Popen(
                 [self.node, self.server_js],
@@ -162,10 +173,32 @@ class SimBridge:
             return False
 
     def forecast(self, forecast_input: dict) -> dict:
-        """Run one headless forecast; raises :class:`SimUnavailable` on any failure."""
+        """Run one headless forecast; raises :class:`SimUnavailable` on any failure.
+
+        The engine is deterministic, so the very same input gets the remembered result
+        (marked ``cached``). The key is the WHOLE input: any change of hp, level, equip,
+        origin, target, order, guardians or buffs runs a new battle (live 2026-12-23: 232
+        of 238 forecasts of a sweep had exactly the input of the sweep before)."""
+        try:
+            key = hashlib.sha1(json.dumps(forecast_input, sort_keys=True).encode()).hexdigest()
+        except (TypeError, ValueError):
+            key = None
+        now = time.monotonic()
+        if key is not None and self._alive():
+            with self._cache_lock:
+                hit = self._cache.get(key)
+                if hit is not None and now - hit[0] < CACHE_TTL_S:
+                    self._cache.move_to_end(key)
+                    return {**json.loads(hit[1]), "cached": True}
         result = self._send("forecast", forecast_input)
         if not isinstance(result, dict):
             raise SimUnavailable("sidecar returned no result")
+        if key is not None and not result.get("timedOut"):
+            with self._cache_lock:
+                self._cache[key] = (now, json.dumps(result))
+                self._cache.move_to_end(key)
+                while len(self._cache) > CACHE_MAX:
+                    self._cache.popitem(last=False)
         return result
 
     def replay(self, record: dict) -> dict:

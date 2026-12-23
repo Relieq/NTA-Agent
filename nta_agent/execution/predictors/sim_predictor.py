@@ -78,7 +78,8 @@ class SimBattlePredictor:
             area_size=area_size, enemy_army_conf=enemy_army_conf,
         )
         res = self.bridge.forecast(inp)
-        _log_input(inp, res)
+        if not res.get("cached"):      # a remembered result: its input is on file already
+            _log_input(inp, res)
 
         my_pawns = [p for a in armies for p in (a.get("pawns") or [])]
         my_power = self._power(my_pawns)
