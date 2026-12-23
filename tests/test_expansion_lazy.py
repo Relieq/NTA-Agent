@@ -147,3 +147,49 @@ def test_a_richer_cell_further_away_still_comes_first(monkeypatch):
     assert rule._expansion_select([*near, far], _one_army(100), predict, "octopus",
                                   starts={100}).target == 190
     assert sims == [190]
+
+
+def _clean(sims, bad=()):
+    def predict(plan):
+        sims.append(plan.target)
+        return SimpleNamespace(win=plan.target not in bad, loss_percent=0)
+    return predict
+
+
+def _cells(*idx):
+    return [SimpleNamespace(index=k, land_id=1, owned_neighbors=1) for k in idx]
+
+
+def test_of_equal_cells_the_one_on_the_way_to_rich_land(monkeypatch):
+    rule = _line_rule(monkeypatch, {1: 3})
+    rule.rich_steps = lambda: {101: 5, 103: 1, 150: 0}
+    sims = []
+    pick = rule._expansion_select(_cells(101, 103, 150), _one_army(100), _clean(sims), "octopus",
+                                  starts={100})
+    assert pick.target == 103 and sims == [101, 103]        # 150 is over 5 minutes further
+    assert rule._toward == {"steps": 1, "nearest_steps": 5, "nearest": 101, "forecasts": 1}
+
+
+def test_the_way_to_rich_land_never_costs_a_loss_or_many_forecasts(monkeypatch):
+    rule = _line_rule(monkeypatch, {1: 3})
+    others = list(range(80, 100)) + [102, 103, 104]
+    rule._plan_dist = lambda plan: 0 if plan.target == 101 else 1
+    rule.rich_steps = lambda: {101: 5, **{c: 1 for c in others}}
+    sims = []
+    pick = rule._expansion_select(_cells(101, *others), _one_army(100), _clean(sims, bad=others),
+                                  "octopus")
+    # without starts every cell is tried anyway: their verdicts are reused, none is asked twice
+    assert pick.target == 101 and len(sims) == len(others) + 1
+    sims.clear()
+    rule._plan_dist = lambda plan: abs(plan.armies[0]["index"] - plan.target) / 10
+    pick = rule._expansion_select(_cells(101, *others), _one_army(101), _clean(sims, bad=others),
+                                  "octopus", starts={101})
+    assert pick.target == 101 and len(sims) == 1 + 8
+
+
+def test_no_map_or_spiral_keeps_the_nearest(monkeypatch):
+    rule = _line_rule(monkeypatch, {1: 3})
+    for mode, steps in (("octopus", {}), ("spiral", {101: 5, 103: 1})):
+        rule.rich_steps = lambda steps=steps: steps
+        assert rule._expansion_select(_cells(101, 103), _one_army(100), _clean([]), mode,
+                                      starts={100}).target == 101

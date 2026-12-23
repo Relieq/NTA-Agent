@@ -24,6 +24,7 @@ class Cfg:
 def _make(tmp_path, **kw):
     cfg = Cfg()
     cfg.forts_path = tmp_path / "forts.json"
+    kw.setdefault("world", lambda: _World([]))       # not the real game map
     return cfg, FortService(cfg=cfg, actions=object(), **kw)
 
 
@@ -104,30 +105,71 @@ def _line(main, n):      # a strip of land running east from the city, the borde
     return {main} | {main + k for k in range(1, n)}
 
 
-def test_a_site_is_named_with_what_it_saves(tmp_path):
+class _World:
+    """Open land everywhere on row 95-105, with rich cells east of the strip."""
+    calls = 0
+
+    def __init__(self, rich, fits=True):
+        self.rich, self.fits = set(rich), fits
+
+    def match_ratio(self, owned):
+        type(self).calls += 1
+        return 1.0 if self.fits else 0.2
+
+    def detect(self, owned):
+        return "m"
+
+    def passable(self, c):
+        return 95 <= c // 600 <= 105
+
+    def land(self, c):
+        return {"lv": 4, "cereal": 10} if c in self.rich else {"lv": 1, "cereal": 3}
+
+
+def _strip_service(tmp_path, world, **kw):
     main = 100 * 600 + 100
     own = _line(main, 30)
 
     def scan(actions, main, uid, map_width=600, focus=None):
         return {"owned": set(own), "cities": {main: 1}, "enemy_cells": set(),
                 "enemy_cities": {}, "frontier": {main + 30}}
-    cfg, svc = _make(tmp_path, scan=scan, max_count_fn=lambda bid: 3, fights=lambda: [main + 30] * 4)
+    cfg, svc = _make(tmp_path, scan=scan, max_count_fn=lambda bid: 3, world=lambda: world, **kw)
+    return main, cfg, svc
+
+
+def test_a_site_is_named_with_the_rich_land_it_opens(tmp_path):
+    main = 100 * 600 + 100
+    main, cfg, svc = _strip_service(tmp_path, _World([main + 31, main + 32, main + 33]))
+    assert svc.rich_steps() == {}
     svc.tick(_state(land_count=30, main=main))
     d = json.loads(cfg.forts_path.read_text(encoding="utf-8"))
     r = d["recommendations"][0]
-    assert [r["x"], r["y"]] == [129, 100] and r["helped"] == [[130, 100]]
-    assert "phút" in r["reason"] and d["trip_min"] > r["trip_after"]
-    assert len(d["fort_gain"]) == len(d["fort_zone"]) and max(d["fort_gain"]) == r["save"]
+    assert [r["x"], r["y"]] == [129, 100] and r["side"] == "Đông" and r["levels"] == {"4": 3}
+    assert "3 ô giàu" in r["reason"] and len(d["fort_rich"]) == len(d["fort_zone"])
+    assert svc.rich_steps()[main + 30] == 1
+
+
+def test_the_advice_is_worked_out_again_only_when_something_changed(tmp_path):
+    main = 100 * 600 + 100
+    main, _cfg, svc = _strip_service(tmp_path, _World([main + 31, main + 32, main + 33]))
+    _World.calls = 0
+    for n in (30, 31, 32):                       # rescans, same land
+        svc.tick(_state(land_count=n, main=main))
+    assert _World.calls == 1
+
+
+def test_another_servers_map_gives_no_advice(tmp_path):
+    main = 100 * 600 + 100
+    main, cfg, svc = _strip_service(tmp_path, _World([main + 31, main + 32, main + 33], fits=False))
+    svc.tick(_state(land_count=30, main=main))
+    assert json.loads(cfg.forts_path.read_text(encoding="utf-8"))["recommendations"] == []
+    assert svc.rich_steps() == {}
 
 
 def test_a_queued_fort_already_counts_as_there(tmp_path):
     main = 100 * 600 + 100
-    own = _line(main, 30)
-
-    def scan(actions, main, uid, map_width=600, focus=None):
-        return {"owned": set(own), "cities": {main: 1}, "enemy_cells": set(),
-                "enemy_cities": {}, "frontier": {main + 30}}
-    cfg, svc = _make(tmp_path, scan=scan, max_count_fn=lambda bid: 3, pending=lambda: [main + 29])
+    main, cfg, svc = _strip_service(tmp_path, _World([main + 31, main + 32, main + 33]),
+                                    pending=lambda: [main + 29])
     svc.tick(_state(land_count=30, main=main))
     d = json.loads(cfg.forts_path.read_text(encoding="utf-8"))
     assert d["recommendations"] == [] and [129, 100] not in d["fort_zone"]

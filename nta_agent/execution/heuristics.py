@@ -387,6 +387,10 @@ class BuildOrder:
             raise RuntimeError(f"{e} [{what['kind']} build_id={what['build_id']}]") from e
 
 
+RICH_DETOUR_MIN = 5.0     # extra march accepted to take the cell nearer to rich land
+RICH_FORECASTS = 8        # extra forecasts one choice may spend on that (~0.4 s each)
+
+
 @dataclass
 class OccupyCell:
     """Occupy a nearby resource cell the agent can win, spending stamina for loot.
@@ -420,6 +424,7 @@ class OccupyCell:
     group_strike: bool = True
     group_strike_min_lv: int = 3
     cell_verdicts: dict = field(default_factory=dict)   # cell -> last forecast (dashboard)
+    rich_steps: object = None          # () -> {cell: steps to rich land} (execution/outlook)
     last_pick: object = None           # (cell, when) of the last cell chosen (dashboard)
     group_strike_top: int = 2          # rich cells checked with the whole group per sweep
     group_strike_patience_s: float = 2700.0   # locked this long without attacking -> let go
@@ -621,34 +626,81 @@ class OccupyCell:
             return min(self._plan_dist(Plan(armies=[{"index": i}], target=c.index, label="",
                                             prediction=None)) for i in starts)
 
+        def attempt(c, reach=None, left=None):
+            """This cell's best plan as ((loss, dist, size), plan), or None. ``reach`` caps
+            the march, ``left`` ([n]) the forecasts."""
+            # the nearest, then the smallest force first: the first clean one is this
+            # cell's best plan (same order as advisor.best_plan)
+            plans = sorted(((self._plan_dist(p), len(p.armies), k, p)
+                            for k, p in enumerate(plans_for(c.index))),
+                           key=lambda t: t[:3])
+            mine = None
+            for dist, size, _k, plan in plans:
+                if reach is not None and dist > reach:
+                    break
+                if left is not None:
+                    if left[0] <= 0:
+                        break
+                    left[0] -= 1
+                pred = predict(plan)
+                if pred is None or not pred.win or pred.loss_percent > max_loss:
+                    continue
+                if mine is None or (pred.loss_percent, dist, size) < mine[0]:
+                    plan.prediction = pred
+                    mine = ((pred.loss_percent, dist, size), plan)
+                if pred.loss_percent <= 0:
+                    break
+            return mine
+
+        self._toward = None
         for key in sorted(groups):
             best = None                       # ((loss, dist, discovery order), plan)
             walk = sorted((bound(c), n, c) for n, c in enumerate(groups[key]))
+            tried = {}                        # discovery order -> what its forecasts said
             for low, n, c in walk:
                 if best is not None and best[0][0] <= 0 and low > best[0][1]:
                     break
-                # the nearest, then the smallest force first: the first clean one is this
-                # cell's best plan (same order as advisor.best_plan)
-                plans = sorted(((self._plan_dist(p), len(p.armies), k, p)
-                                for k, p in enumerate(plans_for(c.index))),
-                               key=lambda t: t[:3])
-                mine = None
-                for dist, size, _k, plan in plans:
-                    pred = predict(plan)
-                    if pred is None or not pred.win or pred.loss_percent > max_loss:
-                        continue
-                    if mine is None or (pred.loss_percent, dist, size) < mine[0]:
-                        plan.prediction = pred
-                        mine = ((pred.loss_percent, dist, size), plan)
-                    if pred.loss_percent <= 0:
-                        break
+                mine = tried[n] = attempt(c)
                 if mine is not None:
                     rank = (mine[0][0], mine[0][1], n)
                     if best is None or rank < best[0]:
                         best = (rank, mine[1])
             if best is not None:
+                if mode in ("octopus", "hybrid"):
+                    return self._toward_rich(best, walk, tried, attempt)
                 return best[1]
         return None
+
+    def _toward_rich(self, best, walk, tried, attempt):
+        """Of cells just as good (same head, same loss), take the one on the way to rich
+        land instead of simply the nearest: always taking the nearest kept the front
+        rolling wherever it already was (user 2026-12-23). It may cost ``RICH_DETOUR_MIN``
+        more minutes of march and ``RICH_FORECASTS`` more forecasts, never more."""
+        (loss, dist, _n), plan = best
+        try:
+            steps = self.rich_steps() if self.rich_steps is not None else {}
+        except Exception:
+            steps = {}
+        if not steps:
+            return plan
+        from nta_agent.execution.routing import DEFAULT_SPEED
+        far = 10 ** 6
+        have = steps.get(int(plan.target), far)
+        reach = dist + RICH_DETOUR_MIN * DEFAULT_SPEED / 60.0
+        left = [RICH_FORECASTS]
+        pick = plan
+        for n, _low, k, c in sorted((steps.get(int(c.index), far), low, k, c) for low, k, c in walk
+                                    if low <= reach and steps.get(int(c.index), far) < have):
+            if k not in tried and left[0] <= 0:
+                continue
+            mine = tried[k] if k in tried else attempt(c, reach, left)
+            if mine is not None and mine[0][0] <= loss and mine[0][1] <= reach:
+                pick, have = mine[1], n
+                break
+        was = steps.get(int(plan.target))
+        self._toward = {"steps": have if have < far else None, "nearest_steps": was,
+                        "nearest": int(plan.target), "forecasts": RICH_FORECASTS - left[0]}
+        return pick
 
     @staticmethod
     def _taken_cells(actions, state) -> set[int]:
@@ -1662,6 +1714,8 @@ class OccupyCell:
                 "src": getattr(pr, "source", ""),
                 "pred_deaths": pred_deaths,
                 "sim_fail": self._sim_fail or None,
+                # on the way to rich land: how it compares with simply the nearest cell
+                **({"toward": self._toward} if kind.startswith("expansion") and self._toward else {}),
             })
         return True
 

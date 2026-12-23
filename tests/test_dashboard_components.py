@@ -104,8 +104,8 @@ def test_map_keeps_its_marks_and_layers():
     _has(m, "marches(", "rally", "names(")
     _has(t, "owned_cells", "enemy_cells", "ally_cells", "frontier", "fort_zone", "own_buildings", "xưởng gỗ")
     _has(t, "Cứ Điểm đang xây", "Cứ Điểm chờ xây", "Về thành chính", "site:true")
-    _has(m, "d.sites", "on.helped")
-    _has(t, "fort_gain", "Nên xây tiếp ở đâu", "goSite(")
+    _has(m, "d.sites", "on.rich")
+    _has(t, "fort_rich", "mở hướng", "Nên xây tiếp ở đâu", "goSite(")
     _has(t, "/api/forts/build", "Xây Cứ Điểm ở đây", "whyCell(", "surplus_s")
     _has(lg, "6 ô", "đồng minh")
 

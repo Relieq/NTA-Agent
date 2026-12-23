@@ -32,7 +32,7 @@ export default {
   // so the player can redraw with them in view; cleared only on request.
   const marks=ref(read("nta.digMarks",{})||{}); let lastEval=0;
   const b0=Number(read("nta.digBuffer",2)); const digBuffer=ref(b0>=0&&b0<=6 ? b0 : 2);
-  const kinds=new Map(), gain=new Map();   // gain: cells a fort may stand on -> minutes saved
+  const kinds=new Map(), gain=new Map();   // gain: cells a fort may stand on -> rich cells it would serve
   const map=new TerrMap({ layers, get sel(){ return sel.value; }, get route(){ return route.value; }, get marks(){ return marks.value; },
    get draftForts(){ const d=dig.value.draft; return d && d.state==="forts_proposed" && !routeDirty.value ? fortSel.value : []; },
    get dig(){ return ["preview","active","waiting","previewing"].includes(dig.value.state) ? dig.value : null; },
@@ -58,7 +58,7 @@ export default {
     ally:f.ally_cells||[], allyCities:f.ally_cities||[], frontier:f.frontier||[], sites:f.recommendations||[], forts:f.forts||[],
     res:(f.own_buildings||[]).filter(b=>b[2]>=3&&b[2]<=5),   // farms/mills/quarries, not forts
     building:f.building||[], pending:f.pending||[], troops, marches, rally:act&&act.rally };
-   gain.clear(); (f.fort_zone||[]).forEach(([x,y],n)=>gain.set(y*MW+x, (f.fort_gain||[])[n]||0));
+   gain.clear(); (f.fort_zone||[]).forEach(([x,y],n)=>gain.set(y*MW+x, (f.fort_rich||[])[n]||0));
    kinds.clear(); const put=(x,y,t)=>{ const k=y*MW+x; if(!kinds.has(k)) kinds.set(k,t); };
    const mx=d.main%MW, my=Math.floor(d.main/MW); [[mx,my],[mx+1,my],[mx,my+1],[mx+1,my+1]].forEach(([x,y])=>put(x,y,"thành chính"));
    d.forts.forEach(([x,y])=>put(x,y,"Cứ Điểm")); d.res.forEach(([x,y,t])=>put(x,y,RES_NAME[t]));
@@ -137,6 +137,7 @@ export default {
   const F=computed(()=>live.forts||{});
   const sites=computed(()=>F.value.recommendations||[]);
   const min=(v)=>String(Math.round(v*10)/10).replace(".",",");
+  const levels=(p)=>list(Object.entries(p.levels||{}).map(([l,n])=>n+" ô cấp "+l));
   function goSite(p){ layers.site=true; sel.value=p.index; map.center(p.x,p.y,20); }
   const act=computed(()=>alive() ? live.act : null);
   const rally=computed(()=>act.value&&act.value.rally);
@@ -169,7 +170,7 @@ export default {
   return { canvas, map, sel, layers, LAYERS, legend, said, dig, digMsg, drawing, route, routeDirty, hint, digBuffer, markCount, clearMarks,
    digHere, startDraw, stopDraw, undoCell, clearRoute, evaluateRoute, editSuggestion, confirmPath, digConfirm, digCancel, digDismiss,
    digReplan, cancelDraft, draftErrors, onDown, onMove, onUp, onLeave, F, rally, rallyLand, mates, teams, goTeam, goCell, pop, buildFort,
-   fortLeft, sites, min, goSite, DIG_STATE, DIG_REASON, ERR_WHY, DRAFT_STATE, xy, dur, num };
+   fortLeft, sites, min, levels, goSite, DIG_STATE, DIG_REASON, ERR_WHY, DRAFT_STATE, xy, dur, num };
  },
  template:`<div class="col" style="gap:14px">
   <div class="row apart"><h1>Lãnh thổ</h1><div class="row tight"><button @click="map.zoom(1.25)">Phóng to</button><button @click="map.zoom(.8)">Thu nhỏ</button>
@@ -190,8 +191,8 @@ export default {
      <p v-if="pop.title"><b>{{ pop.title }}</b><br><span class="mu">{{ pop.why }}</span></p>
      <p v-if="pop.mark" class="mu">Lần đánh giá dig gần nhất: {{ pop.mark }}.</p>
      <template v-if="pop.fort">
-      <p v-if="pop.site"><b>Gợi ý Cứ Điểm số {{ pop.rank }}</b><br><span class="mu">Bớt khoảng {{ min(pop.site.each) }} phút mỗi chuyến đi và về tới {{ pop.site.helped.length }} ô biên đang tô cam.</span></p>
-      <p v-else-if="!pop.capped" class="mu">{{ pop.gain>=0.05 ? "Xây Cứ Điểm ở đây bớt trung bình "+min(pop.gain)+" phút mỗi chuyến." : "Xây Cứ Điểm ở đây gần như không làm chuyến đi nào nhanh hơn." }}</p>
+      <p v-if="pop.site"><b>Gợi ý Cứ Điểm số {{ pop.rank }}, mở hướng {{ pop.site.side }}</b><br><span class="mu">Đưa {{ (pop.site.rich||[]).length }} ô giàu đang tô cam gần hơn trung bình {{ min(pop.site.nearer) }} ô: {{ levels(pop.site) }}. Cách thành hoặc Cứ Điểm gần nhất {{ pop.site.gap }} ô.</span></p>
+      <p v-else-if="!pop.capped" class="mu">{{ pop.gain ? "Xây Cứ Điểm ở đây đưa "+pop.gain+" ô giàu gần hơn." : "Xây Cứ Điểm ở đây không đưa ô giàu nào gần hơn." }}</p>
       <p v-if="pop.capped" class="warn">Đã đủ số Cứ Điểm.</p><button v-else class="go" @click="buildFort">Xây Cứ Điểm ở đây</button></template>
      <template v-if="pop.dig"><button @click="digHere">Gợi ý đường tới đây</button>
       <label class="row tight">Cách địch ít nhất <input type="number" min="0" max="6" v-model="digBuffer" style="width:72px"> ô</label></template></section>
@@ -239,8 +240,8 @@ export default {
      <p v-if="F.fort_cap && F.fort_count>=F.fort_cap" class="mu" style="margin-top:10px">Đã đủ số Cứ Điểm.</p>
      <template v-else-if="sites.length"><h3 style="margin:14px 0 4px">Nên xây tiếp ở đâu</h3>
       <button v-for="(p,n) in sites" :key="p.index" class="bare li" @click="goSite(p)" style="display:flex;gap:12px;border-top:1px solid var(--border);border-radius:0;padding:7px 0;align-items:baseline">
-       <b>{{ n+1 }}</b><b style="flex:0 0 84px;white-space:nowrap">{{ xy([p.x,p.y]) }}</b><span style="flex:1;min-width:0;font-weight:400">Bớt {{ min(p.each) }} phút mỗi chuyến tới {{ p.helped.length }} ô biên</span></button>
-      <p class="mu" style="margin-top:8px">Một chuyến từ thành ra biên rồi về hiện mất trung bình {{ min(F.trip_min) }} phút, xây đủ các ô trên còn {{ min(sites[sites.length-1].trip_after) }} phút. Nơi hay đánh trong 3 ngày qua được tính nặng hơn.</p></template>
-     <p v-else class="mu" style="margin-top:10px">Chưa có ô nào đáng tốn một Cứ Điểm. Bấm vào ô của bạn ngoài vùng 6 ô nếu vẫn muốn xây.</p></section>
+       <b>{{ n+1 }}</b><b style="flex:0 0 84px;white-space:nowrap">{{ xy([p.x,p.y]) }}</b><span style="flex:1;min-width:0;font-weight:400">Hướng {{ p.side }}, {{ (p.rich||[]).length }} ô giàu gần hơn {{ min(p.nearer) }} ô</span></button>
+      <p class="mu" style="margin-top:8px">Ô giàu là ô cấp 3 trở lên mà lãnh thổ có thể lan tới trong 6 lớp ô nữa. Mỗi hướng gợi ý một ô.</p></template>
+     <p v-else class="mu" style="margin-top:10px">Chưa có hướng nào đủ đất giàu để đáng một Cứ Điểm mới. Bấm vào ô của bạn ngoài vùng 6 ô nếu vẫn muốn xây.</p></section>
    </div></div></div>`
 };

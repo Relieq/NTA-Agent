@@ -725,7 +725,7 @@ def read_forts_view(cfg) -> dict:
     except (OSError, ValueError):
         return {"owned_count": 0, "owned_cells": [],
                 "enemy_cells": [], "enemy_cities": [], "frontier": [], "recommendations": [],
-                "fort_zone": [], "fort_gain": [], "trip_min": None, "fort_count": 0, "forts": [], "fort_cap": 0,
+                "fort_zone": [], "fort_rich": [], "fort_count": 0, "forts": [], "fort_cap": 0,
                 "threats": [], "threat_summary": {"count": 0}, "pending": [], "building": []}
     return {"owned_count": data.get("owned_count", 0),
             "owned_cells": data.get("owned_cells") or [],
@@ -736,8 +736,7 @@ def read_forts_view(cfg) -> dict:
             "ally_cities": data.get("ally_cities") or [],
             "recommendations": data.get("recommendations") or [],
             "fort_zone": data.get("fort_zone") or [],     # where a fort may stand
-            "fort_gain": data.get("fort_gain") or [],     # minutes saved, same order
-            "trip_min": data.get("trip_min"),
+            "fort_rich": data.get("fort_rich") or [],     # rich cells served, same order
             "fort_count": data.get("fort_count", 0),
             "forts": data.get("forts") or [],
             "own_buildings": data.get("own_buildings") or [],   # [x, y, city byte]
