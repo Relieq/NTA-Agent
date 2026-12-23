@@ -162,10 +162,6 @@ class RuntimeConfig:
     def buffers_path(self) -> Path:
         return self.log_dir / "buffers.json"          # buffer-leveling proposal + phases
 
-    @property
-    def fort_decisions_path(self) -> Path:
-        return self.log_dir / "fort_decisions.json"
-
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None,
                  require_distinct: bool = True) -> RuntimeConfig:

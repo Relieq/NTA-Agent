@@ -723,21 +723,21 @@ def read_forts_view(cfg) -> dict:
     try:
         data = json.loads(Path(cfg.forts_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"owned_count": 0, "owned_cells": [], "accepted": [], "rejected": [],
+        return {"owned_count": 0, "owned_cells": [],
                 "enemy_cells": [], "enemy_cities": [], "frontier": [], "recommendations": [],
-                "fort_zone": [], "fort_count": 0, "forts": [], "fort_cap": 0,
+                "fort_zone": [], "fort_gain": [], "trip_min": None, "fort_count": 0, "forts": [], "fort_cap": 0,
                 "threats": [], "threat_summary": {"count": 0}, "pending": [], "building": []}
     return {"owned_count": data.get("owned_count", 0),
             "owned_cells": data.get("owned_cells") or [],
-            "accepted": data.get("accepted") or [],
-            "rejected": data.get("rejected") or [],
             "enemy_cells": data.get("enemy_cells") or [],
             "enemy_cities": data.get("enemy_cities") or [],
             "frontier": data.get("frontier") or [],
             "ally_cells": data.get("ally_cells") or [],
             "ally_cities": data.get("ally_cities") or [],
             "recommendations": data.get("recommendations") or [],
-            "fort_zone": data.get("fort_zone") or [],
+            "fort_zone": data.get("fort_zone") or [],     # where a fort may stand
+            "fort_gain": data.get("fort_gain") or [],     # minutes saved, same order
+            "trip_min": data.get("trip_min"),
             "fort_count": data.get("fort_count", 0),
             "forts": data.get("forts") or [],
             "own_buildings": data.get("own_buildings") or [],   # [x, y, city byte]
@@ -1286,44 +1286,6 @@ def read_intel(cfg) -> dict:
     return report
 
 
-def recompute_forts(cfg) -> dict:
-    """Rewrite forts.json from its owned_cells + snapshot + decisions. No game I/O."""
-    from nta_agent.data.config import GameConfig
-    from nta_agent.execution.fort_advisor import plan_forts
-    from nta_agent.runtime import fort_decisions
-    try:
-        fdj = json.loads(Path(cfg.forts_path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        fdj = {}
-    cells = fdj.get("owned_cells") or []
-    terr = read_territory_view(cfg)
-    mw = int(terr.get("map_width") or 600)
-    owned = [int(y) * mw + int(x) for x, y in cells]
-    main = int(terr.get("main_city") or 0)
-    existing = [int(f["index"]) for f in terr.get("forts", [])]
-    decisions = fort_decisions.load(cfg.fort_decisions_path)
-    try:
-        cap = GameConfig.load().max_count(2102)
-    except Exception:
-        cap = 1
-    recs, accepted = plan_forts(main, owned, existing, decisions, cap, map_width=mw)
-    payload = {"owned_count": len(owned), "owned_cells": cells,
-               "accepted": sorted([i % mw, i // mw] for i in accepted),
-               "rejected": sorted([i % mw, i // mw] for i, d in decisions.items()
-                                  if d == "rejected"),
-               # map layers are re-scanned by FortService, not here — carry them over
-               "enemy_cells": fdj.get("enemy_cells") or [],
-               "enemy_cities": fdj.get("enemy_cities") or [],
-               "frontier": fdj.get("frontier") or [],
-               "threats": fdj.get("threats") or [],
-               "threat_summary": fdj.get("threat_summary") or {"count": 0},
-               "recommendations": recs}
-    Path(cfg.forts_path).parent.mkdir(parents=True, exist_ok=True)
-    Path(cfg.forts_path).write_text(json.dumps(payload, ensure_ascii=False, indent=2),
-                                    encoding="utf-8")
-    return payload
-
-
 def handle_profile_edit(cfg, edits: dict) -> dict:
     """Apply a structured (non-LLM) profile edit: sanitize -> persist -> queue command."""
     from nta_agent.brain.guard import sanitize_edits
@@ -1625,19 +1587,6 @@ class Handler(BaseHTTPRequestHandler):
                 store.pin(lid)
             self._json(200, read_lessons(cfg))
             return
-        if parsed.path == "/api/forts/decide":
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-                body = json.loads(self.rfile.read(length) or b"{}")
-                idx = int(body["index"])
-                decision = str(body.get("decision", ""))
-            except (ValueError, TypeError, KeyError):
-                self._json(400, {"ok": False, "error": "need index + decision"})
-                return
-            from nta_agent.runtime import fort_decisions
-            fort_decisions.update(cfg.fort_decisions_path, idx, decision)
-            self._json(200, recompute_forts(cfg))
-            return
         if parsed.path in ("/api/smelt/preview", "/api/smelt/command"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -1690,7 +1639,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200 if r["ok"] else 400, r)
             return
         if parsed.path == "/api/forts/build":
-            # User picked an owned cell in the recommended zone -> enqueue it (validated
+            # User picked an owned cell a fort may stand on -> enqueue it (validated
             # against the precomputed zone + cap). The FortBuild rule builds it when
             # resources allow, holding normal construction until then.
             try:
@@ -1709,7 +1658,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if idx not in zone:
                 self._json(400, {"ok": False,
-                                 "error": "ô không nằm trong vùng gợi ý (đất mình, ngoài bán kính 6)"})
+                                 "error": "không xây được ở ô này: phải là đất trống của bạn, ngoài vùng 6 ô quanh thành"})
                 return
             from nta_agent.runtime import fort_queue
             fort_queue.add(cfg.pending_forts_path, idx)   # persistent queue, retried

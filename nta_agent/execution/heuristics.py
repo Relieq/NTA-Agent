@@ -4400,11 +4400,20 @@ class ArmyComposer:
 class RuleEngine:
     rules: list[Rule]
     on_error: object = None  # optional on_error(rule_name, exc): full error sink (ErrorLog)
+    current: str = ""        # the rule at work right now ("" between ticks), for the dashboard
 
     def tick(self, state: GameState, actions: Actions) -> list[str]:
         """Run every applicable rule once; return the names that fired."""
         fired: list[str] = []
+        try:
+            self._run(state, actions, fired)
+        finally:
+            self.current = ""
+        return fired
+
+    def _run(self, state: GameState, actions: Actions, fired: list[str]) -> None:
         for rule in self.rules:
+            self.current = rule.name
             try:
                 if rule.applies(state, actions):
                     rule.act(actions)
@@ -4424,7 +4433,6 @@ class RuleEngine:
                         self.on_error(rule.name, e)
                     except Exception:
                         pass  # error logging must never break the loop
-        return fired
 
     @classmethod
     def default(cls, profile: object = None) -> RuleEngine:

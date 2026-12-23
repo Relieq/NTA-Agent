@@ -19,13 +19,11 @@ def _state(land_count, main=100 * 600 + 100, uid="u1", forts=None):
 
 class Cfg:
     forts_path = None
-    fort_decisions_path = None
 
 
 def _make(tmp_path, **kw):
     cfg = Cfg()
     cfg.forts_path = tmp_path / "forts.json"
-    cfg.fort_decisions_path = tmp_path / "fort_decisions.json"
     return cfg, FortService(cfg=cfg, actions=object(), **kw)
 
 
@@ -64,8 +62,7 @@ def test_scans_and_writes_on_first_tick(tmp_path):
     svc.tick(_state(land_count=2))
     data = json.loads(cfg.forts_path.read_text(encoding="utf-8"))
     assert data["owned_count"] == 2
-    assert len(data["recommendations"]) == 1
-    assert data["recommendations"][0]["index"] == 120 * 600 + 100
+    assert data["fort_zone"] == [[100, 120]]
     # owned cells written as [x, y] pairs for the dashboard map
     assert [100, 100] in data["owned_cells"]
     assert [100, 120] in data["owned_cells"]
@@ -103,23 +100,37 @@ def test_rescans_when_land_count_changes(tmp_path):
     assert len(calls) == 2
 
 
-def test_forts_json_respects_decisions(tmp_path):
-    from nta_agent.runtime import fort_decisions as fd
-    owned = {120 * 600 + 100, 100 * 600 + 120}
+def _line(main, n):      # a strip of land running east from the city, the border at its end
+    return {main} | {main + k for k in range(1, n)}
+
+
+def test_a_site_is_named_with_what_it_saves(tmp_path):
+    main = 100 * 600 + 100
+    own = _line(main, 30)
 
     def scan(actions, main, uid, map_width=600, focus=None):
-        return {"owned": set(owned), "cities": {}, "enemy_cells": set(), "enemy_cities": {}, "frontier": set()}
+        return {"owned": set(own), "cities": {main: 1}, "enemy_cells": set(),
+                "enemy_cities": {}, "frontier": {main + 30}}
+    cfg, svc = _make(tmp_path, scan=scan, max_count_fn=lambda bid: 3, fights=lambda: [main + 30] * 4)
+    svc.tick(_state(land_count=30, main=main))
+    d = json.loads(cfg.forts_path.read_text(encoding="utf-8"))
+    r = d["recommendations"][0]
+    assert [r["x"], r["y"]] == [129, 100] and r["helped"] == [[130, 100]]
+    assert "phút" in r["reason"] and d["trip_min"] > r["trip_after"]
+    assert len(d["fort_gain"]) == len(d["fort_zone"]) and max(d["fort_gain"]) == r["save"]
 
-    cfg, svc = _make(tmp_path, scan=scan, max_count_fn=lambda bid: 3)
-    fd.update(cfg.fort_decisions_path, 120 * 600 + 100, "accept")
-    fd.update(cfg.fort_decisions_path, 100 * 600 + 120, "reject")
-    svc.tick(_state(land_count=2))
-    data = json.loads(cfg.forts_path.read_text(encoding="utf-8"))
-    rec_xy = [[r["x"], r["y"]] for r in data["recommendations"]]
-    assert [100, 120] not in rec_xy           # accepted (idx 120*600+100) excluded
-    assert [120, 100] not in rec_xy           # rejected (idx 100*600+120) excluded
-    assert [100, 120] in data["accepted"]     # accepted listed
-    assert [120, 100] in data["rejected"]     # rejected listed
+
+def test_a_queued_fort_already_counts_as_there(tmp_path):
+    main = 100 * 600 + 100
+    own = _line(main, 30)
+
+    def scan(actions, main, uid, map_width=600, focus=None):
+        return {"owned": set(own), "cities": {main: 1}, "enemy_cells": set(),
+                "enemy_cities": {}, "frontier": {main + 30}}
+    cfg, svc = _make(tmp_path, scan=scan, max_count_fn=lambda bid: 3, pending=lambda: [main + 29])
+    svc.tick(_state(land_count=30, main=main))
+    d = json.loads(cfg.forts_path.read_text(encoding="utf-8"))
+    assert d["recommendations"] == [] and [129, 100] not in d["fort_zone"]
 
 
 def test_fort_cap_limits_recommendations(tmp_path):
@@ -213,7 +224,6 @@ def test_forts_under_construction_are_listed(tmp_path):
 
     cfg = Cfg()
     cfg.forts_path = tmp_path / "forts.json"
-    cfg.fort_decisions_path = tmp_path / "fort_decisions.json"
     svc = FortService(cfg=cfg, actions=Acts(), scan=scan, max_count_fn=lambda bid: 20)
     svc.tick(_state(land_count=2, main=main))
     data = json.loads(cfg.forts_path.read_text(encoding="utf-8"))
@@ -250,7 +260,6 @@ def test_allied_cells_are_listed_apart_and_not_threats(tmp_path):
 
     cfg = Cfg()
     cfg.forts_path = tmp_path / "forts.json"
-    cfg.fort_decisions_path = tmp_path / "fort_decisions.json"
     svc = FortService(cfg=cfg, actions=Acts(), scan=scan, max_count_fn=lambda b: 5)
     st = _state(land_count=2, main=main)
     st.raw["player"]["allianceUid"] = "ALLI"

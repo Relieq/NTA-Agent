@@ -106,6 +106,13 @@ class DecisionService:
     def _write_armies(self) -> None:
         armies = self.actions.get_player_armys()
         self._sync_equips(armies)
+        self._save_armies(armies)
+
+    def refresh_armies(self) -> None:
+        """Only look: the armies as they stand now, for the dashboard."""
+        self._save_armies(self.actions.get_player_armys())
+
+    def _save_armies(self, armies) -> None:
         data = army_view(armies, self.config)
         path = Path(self.cfg.armies_path)
         path.parent.mkdir(parents=True, exist_ok=True)

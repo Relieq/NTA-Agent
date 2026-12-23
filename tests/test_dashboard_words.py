@@ -24,6 +24,19 @@ def test_durations():
     assert out["d"] == ["dưới 1 phút", "1 phút", "1 giờ", "1 giờ 30 phút", "dưới 1 phút"]
 
 
+def test_armies_keep_one_row_each_whatever_order_the_server_sends():
+    out = _run("const n=(l)=>W.byName(l.map((x,i)=>({uid:i,name:x}))).map(a=>a.name);"
+               "out.a=n(['Đội 10','Đội 2','D1','CT','Đội 1']); out.b=n(['Đội 1','CT','Đội 2','Đội 10','D1'])")
+    assert out["a"] == out["b"] == ["CT", "D1", "Đội 1", "Đội 2", "Đội 10"]
+
+
+def test_a_busy_agent_says_so():
+    out = _run("const b={what:'occupy_cell',since:100}; out.b=[104,142,230].map(n=>W.busyText(b,n));"
+               "out.x=W.busyText({what:'dig',since:0},20); out.n=W.busyText(null,5)")
+    assert out["b"] == ["", "Đang chọn ô để đánh, đã 42 giây", "Đang chọn ô để đánh, đã 2 phút"]
+    assert out["x"] == "Đang tính toán, đã 20 giây" and out["n"] == ""
+
+
 def test_every_army_activity_reads_as_a_sentence():
     out = _run("""
       const rally={cell:0,xy:[5,6],members:[{name:'Đội 1',arrived:true},{name:'Đội 2',arrived:false}]};
@@ -33,12 +46,14 @@ def test_every_army_activity_reads_as_a_sentence():
       out.late=f({kind:'march',to:[9,9],stops:0,why:null,left_s:10},400);
       out.wait=f({kind:'wait_rally'}); out.level=f({kind:'level',pawns:3,left_s:7200});
       out.idle=f({kind:'idle'}); out.old=W.doing(a,null,0,0);
+      out.gone=W.doing({...a,state:1},act({kind:'busy',state:'hành quân'}),100,4);
     """)
     assert out["march"]["text"] == "Đang tới (9, 9)" and out["march"]["left"] == "5 phút"
     assert out["march"]["why"] == "Hội quân để đánh ô cấp 4 (5, 6). Qua 1 điểm trung chuyển"
     assert out["late"]["left"] == "sắp tới"
     assert out["wait"]["why"] == "Đợi Đội 2 để đánh ô cấp 4 (5, 6)"
     assert out["level"]["left"] == "2 giờ" and "3 lính" in out["level"]["why"]
+    assert out["gone"]["text"] == "Đang hành quân từ (1, 2)"
     assert out["idle"]["text"] == "Rảnh tại (1, 2)"
     assert out["old"]["text"] == "Rảnh tại (1, 2)"      # an agent that writes no activity yet
 

@@ -1,6 +1,6 @@
 import { postJSON } from "../api.js";
 import { live, alive, refresh } from "../live.js";
-import { agoText, clock } from "../words.js";
+import { agoText, busyText, clock } from "../words.js";
 const { ref, computed } = window.Vue;
 const NAME={RUNNING:"Đang chạy",PAUSED:"Tạm dừng",STOPPED:"Đã dừng",CRASHED:"Dừng vì lỗi"};
 const COLOR={RUNNING:"var(--ok)",PAUSED:"var(--warn)",STOPPED:"var(--muted)",CRASHED:"var(--danger)"};
@@ -30,14 +30,16 @@ export default {
   const engine=computed(()=>live.status.engine||"STOPPED");
   const fresh=computed(()=>{ const at=live.state&&live.state.updated_at; if(!at) return "Chưa có dữ liệu";
    return alive() ? "Dữ liệu "+agoText(live.now-at) : "Dữ liệu lúc "+clock(at); });
+  const doing=computed(()=>live.status.engine==="RUNNING" ? busyText(live.act&&live.act.busy, live.now) : "");
   const link=computed(()=>{ const h=live.health; if(!h || !alive()) return "";
    return h.degraded ? "Mất kết nối, đang thử lại" : "Kết nối tốt"+(h.recover_count ? ", đã phục hồi "+h.recover_count+" lần" : ""); });
-  return { live, alive, busy, err, open, bye, dark, flip, act, app, engine, fresh, link, NAME, COLOR };
+  return { live, alive, busy, err, open, bye, dark, flip, act, app, engine, fresh, doing, link, NAME, COLOR };
  },
  template:`<header class="top">
   <div class="wrap topbar row apart" :class="{full:active==='territory'}">
    <div class="row" style="gap:6px 20px"><span class="brand">NTA Agent</span>
     <span class="row tight"><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" :fill="COLOR[engine]"/></svg><b>{{ NAME[engine]||engine }}</b></span>
+    <span v-if="doing">{{ doing }}</span>
     <span class="mu">{{ fresh }}</span>
     <span v-if="link" class="mu" :class="{warn:live.health.degraded}">{{ link }}</span></div>
    <div class="row tight">
