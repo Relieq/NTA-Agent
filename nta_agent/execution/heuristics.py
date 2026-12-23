@@ -651,6 +651,34 @@ class OccupyCell:
         return None
 
     @staticmethod
+    def _taken_cells(actions, state) -> set[int]:
+        """Cells our armies are heading to (any leg) or fighting on. The router alone knows
+        only routes with stops still ahead: the last leg, a direct march and the battle
+        itself were invisible, so a second army was sent to 62 of 188 cells in 12 h, and
+        siege army CT only ever "won" against guardians another army had half killed (live
+        2026-12-23). Asked from the server, so it also holds right after a restart."""
+        taken: set[int] = set()
+        router = getattr(actions, "router", None)
+        if router is not None:
+            try:
+                taken |= {int(c) for c in router.claimed_dests()}
+            except Exception:
+                pass
+        me = str(getattr(getattr(state, "user", None), "uid", "") or "")
+        try:
+            marches = (actions.get_marches() or {}).get("list") or []
+        except Exception:                 # what the server pushed is nearly as good
+            marches = list((getattr(state, "world_marches", None) or {}).values())
+        taken |= {int(m.get("targetIndex", -1)) for m in marches
+                  if me and isinstance(m, dict) and str(m.get("owner", "")) == me}
+        try:
+            taken |= {int(a.get("index", 0) or 0) for a in actions.get_player_armys()
+                      if int(a.get("state", 0) or 0) == 2}
+        except Exception:
+            pass
+        return taken
+
+    @staticmethod
     def _idle_cells(actions, excluded) -> set[int] | None:
         """Where the armies that may attack now stand; None when that is unknown."""
         from nta_agent.execution.army_health import is_idle
@@ -709,7 +737,7 @@ class OccupyCell:
         cell, now = int(cell), _time.time()
         old = self.cell_verdicts.get(cell)
         rank = (why != "win", 1e9 if loss is None else loss)
-        if (old is not None and now - old["at"] < 60 and why != "avoid"
+        if (old is not None and now - old["at"] < 60 and why not in ("avoid", "taken")
                 and (old["why"] != "win", 1e9 if old.get("loss") is None else old["loss"]) <= rank):
             return
         row = {"why": why, "at": now}
@@ -1324,14 +1352,18 @@ class OccupyCell:
             except Exception:
                 pass
             cands = discover_around(get_area, centers, self.radius, state.user.uid)
-        # a cell an army is already routed to attack is not a candidate for another one
-        router = getattr(actions, "router", None)
-        if router is not None:
-            try:
-                claimed = router.claimed_dests()
-            except Exception:
-                claimed = set()
-            cands = [c for c in cands if int(c.index) not in claimed]
+        # a cell one of our armies is on its way to, or fighting on, is not a candidate for
+        # another one; only the group strike still sees its own target, or it would think
+        # the cell was done and let the group go
+        taken = self._taken_cells(actions, state)
+        held = []
+        if taken:
+            goal = self._group_target[0] if self._group_target is not None else None
+            held = [c for c in cands if int(c.index) in taken and int(c.index) == goal]
+            for c in cands:
+                if int(c.index) in taken:
+                    self._note_verdict(c.index, why="taken")
+            cands = [c for c in cands if int(c.index) not in taken]
         # guardians the player has said to leave alone for now (occupy.avoid_monsters; user
         # 2026-12-21: every pawn lost today died to 4109, which the forecast called clean)
         avoid = set()
@@ -1517,12 +1549,16 @@ class OccupyCell:
         elif mode in _exp.MODES:
             g = None
             if mode in ("octopus", "hybrid") and self.group_strike and self.profile is not None:
-                g = self._group_strike(cands, plans_for, predict, actions, state,
+                cand_by_index.update({c.index: c for c in held})
+                g = self._group_strike(cands + held, plans_for, predict, actions, state,
                                        reserved | off_limits | self._away_uids())
             if g in ("gather", "balance"):
                 return True
             if self.level_trip is not None:   # a trip may have started just now: the
                 reserved.update(self.level_trip.uids())   # sweep below must not use it
+            if g is None or g == "wait":
+                for c in held:
+                    cand_by_index.pop(c.index, None)
             if g is not None and g != "wait":
                 plan, kind = g, "group_strike_attack"
             else:

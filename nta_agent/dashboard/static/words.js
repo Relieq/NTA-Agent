@@ -49,6 +49,7 @@ export function whyCell(v, land, max) {
  if (!v) return "Chưa có dự đoán trong 6 giờ qua: không có đội rảnh, hoặc agent đã tìm được ô tốt hơn trước khi xét tới ô này.";
  const at = " (dự đoán lúc " + clock(v.at) + ")", group = v.group_until ? " Cả nhóm cùng đánh cũng chưa sạch, sẽ xét lại lúc " + clock(v.group_until) + "." : "";
  if (v.why === "avoid") return "Ô có loại quái bạn đang chặn (mã " + v.monster + ")" + at + ".";
+ if (v.why === "taken") return "Đội của bạn đang tới hoặc đang đánh ô này" + " (lúc " + clock(v.at) + ").";
  if (v.why === "lose") return "Các đội đã thử đều thua" + at + "." + group;
  if (v.loss > (max || 0)) return "Đánh được nhưng mất khoảng " + Math.ceil(v.loss) + "% quân, mức cho phép là " + (max || 0) + "%" + at + "." + group;
  return "Đánh được không mất quá mức cho phép, nhưng agent chọn ô khác tốt hơn trước" + at + ".";

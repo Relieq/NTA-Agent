@@ -639,6 +639,61 @@ def test_occupy_skips_a_cell_another_army_is_routed_to(claimed):
     assert (not sent) if claimed else sent
 
 
+@pytest.mark.parametrize("how", ["march", "pushed march", "fight", "someone else's march", "idle"])
+def test_occupy_never_sends_a_second_army_to_a_cell_one_is_taking(how):
+    # live 2026-12-23: CT walked 16 cells to a cell Đội 2 was already fighting on
+    from types import SimpleNamespace
+    center = 182 * W + 526
+    st = GameState(source="api"); st.user.uid = "me"; st.main_city_index = center
+    st.resources.stamina = 10
+    areas = {center: _cell(owner="me", city=1001), center - 1: _cell(owner="", pawns=[50])}
+    other = {"index": center, "uid": "B", "pawns": [{"hp": 500}], "state": 1}
+    act = FakeActions(areas=areas, armies=[
+        {"index": center, "uid": "A", "pawns": [{"hp": 500}, {"hp": 500}], "state": None}, other])
+    row = {"uid": "m", "armyUid": "B", "owner": "me", "targetIndex": center - 1}
+    act.get_marches = lambda: {"list": []}
+    if how == "march":
+        act.get_marches = lambda: {"list": [row]}
+    elif how == "someone else's march":
+        act.get_marches = lambda: {"list": [{**row, "owner": "them"}]}
+    elif how == "pushed march":
+        def down():
+            raise RuntimeError("ecode.500000")
+        act.get_marches = down
+        st.world_marches = {"m": row}
+    elif how == "fight":
+        other.update(state=2, index=center - 1)
+    act.get_player_armys = lambda: act.armies
+    act.router = SimpleNamespace(claimed_dests=set)
+    rule = OccupyCell(radius=1, predictor=BattlePredictor())
+    if rule.applies(st, act):
+        rule.act(act)
+    sent = [c for c in act.calls if c[1] == center - 1]
+    assert bool(sent) is (how in ("someone else's march", "idle"))
+
+
+def test_the_group_strike_still_sees_its_target_while_the_group_takes_it():
+    from types import SimpleNamespace
+    center = 182 * W + 526
+    st = GameState(source="api"); st.user.uid = "me"; st.main_city_index = center
+    st.resources.stamina = 10
+    areas = {center: _cell(owner="me", city=1001), center - 1: _cell(owner="", pawns=[50]),
+             center + 1: _cell(owner="", pawns=[50])}
+    act = FakeActions(areas=areas, armies=[
+        {"index": center, "uid": "A", "pawns": [{"hp": 500}], "state": None}])
+    act.get_marches = lambda: {"list": [
+        {"armyUid": u, "owner": "me", "targetIndex": c} for u, c in (("B", center - 1), ("C", center + 1))]}
+    prof = SimpleNamespace(occupy={"max_loss": 100, "expansion": "octopus"},
+                           army={"group": [], "presets": {}, "active": ""})
+    rule = OccupyCell(radius=1, predictor=BattlePredictor(), profile=prof)
+    rule._group_target = (center - 1, 1e12)
+    seen = {}
+    rule._group_strike = lambda cands, *_a: seen.update(group=[c.index for c in cands]) or "wait"
+    rule._expansion_select = lambda cands, *_a, **_k: seen.update(rest=[c.index for c in cands])
+    rule.applies(st, act)
+    assert seen == {"group": [center - 1], "rest": []}
+
+
 def test_occupy_leaves_cells_guarded_by_an_avoided_monster():
     from types import SimpleNamespace
     center = 182 * W + 526

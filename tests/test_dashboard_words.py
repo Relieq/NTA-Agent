@@ -46,11 +46,12 @@ def test_every_army_activity_reads_as_a_sentence():
 def test_why_a_cell_was_left_alone():
     out = _run("""
       const w=(v,max=0)=>W.whyCell(v&&{at:0,...v},{lv:3},max);
-      out.none=w(null); out.lose=w({why:'lose',loss:100}); out.dear=w({why:'win',loss:12.2});
+      out.none=w(null); out.taken=w({why:'taken'}); out.lose=w({why:'lose',loss:100}); out.dear=w({why:'win',loss:12.2});
       out.ok=w({why:'win',loss:12.2},20); out.avoid=w({why:'avoid',monster:4110});
       out.group=w({why:'lose',loss:100,group_until:3600}); out.rock=W.whyCell(null,{block:true},0);
     """)
     assert out["none"].startswith("Chưa có dự đoán")
+    assert out["taken"].startswith("Đội của bạn đang tới hoặc đang đánh")
     assert "đều thua" in out["lose"] and "mất khoảng 13%" in out["dear"]
     assert "chọn ô khác tốt hơn" in out["ok"] and "4110" in out["avoid"]
     assert "Cả nhóm" in out["group"] and out["rock"].startswith("Địa hình")
