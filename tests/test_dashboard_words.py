@@ -24,6 +24,13 @@ def test_durations():
     assert out["d"] == ["dưới 1 phút", "1 phút", "1 giờ", "1 giờ 30 phút", "dưới 1 phút"]
 
 
+def test_a_busy_agent_says_so():
+    out = _run("const b={what:'occupy_cell',since:100}; out.b=[104,142,230].map(n=>W.busyText(b,n));"
+               "out.x=W.busyText({what:'dig',since:0},20); out.n=W.busyText(null,5)")
+    assert out["b"] == ["", "Đang chọn ô để đánh, đã 42 giây", "Đang chọn ô để đánh, đã 2 phút"]
+    assert out["x"] == "Đang tính toán, đã 20 giây" and out["n"] == ""
+
+
 def test_every_army_activity_reads_as_a_sentence():
     out = _run("""
       const rally={cell:0,xy:[5,6],members:[{name:'Đội 1',arrived:true},{name:'Đội 2',arrived:false}]};

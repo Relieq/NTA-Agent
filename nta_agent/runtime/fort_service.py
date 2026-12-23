@@ -1,4 +1,4 @@
-"""Throttled territory scan → fort recommendations, written to forts.json.
+"""Throttled territory scan → where a fort is worth it, written to forts.json.
 
 Runs each tick but does real work only when ``player.landCount`` changes or the
 periodic threat rescan is due (``rescan_every_s``), so most ticks cost zero
@@ -12,23 +12,24 @@ import json
 import sys
 import time
 
-from nta_agent.execution.fort_advisor import plan_forts, recommend_forts
+from nta_agent.execution.fort_advisor import fort_zone
+from nta_agent.execution.fort_value import advise
 from nta_agent.execution.territory import scan_map
 from nta_agent.execution.threat import approach_summary, detect_incursions
-from nta_agent.runtime import fort_decisions
 
 FORT_BUILD_ID = 2102  # Cứ Điểm
 
 
 class FortService:
     def __init__(self, cfg, actions, on_event=None, scan=None,
-                 recommend=None, max_count_fn=None, map_width=600, radius=6,
+                 max_count_fn=None, fights=None, pending=None, map_width=600, radius=6,
                  rescan_every_s: float = 180.0, approach_radius: int = 8, clock=None):
         self.cfg = cfg
         self.actions = actions
         self._on_event = on_event or (lambda *a: None)
         self._scan = scan or scan_map
-        self._recommend = recommend or recommend_forts
+        self._fights = fights or (list)      # cells attacked lately (one per attack)
+        self._pending = pending or (list)    # forts the player queued
         self._max_count_fn = max_count_fn
         self.map_width = map_width
         self.radius = radius
@@ -102,16 +103,9 @@ class FortService:
                                              "need_s": int(q.get("needTime", 0) or 0) // 1000})
                 except Exception as e:  # optional: never block the scan
                     sys.stderr.write(f"[fort] build queue read failed: {e}\n")
-            decisions = fort_decisions.load(self.cfg.fort_decisions_path)
             enemy = set(m.get("enemy_cells", ())) | set((m.get("enemy_cities") or {}).keys())
-            recs, accepted = plan_forts(main, owned, fort_indices, decisions,
-                                        self._max_forts(), map_width=self.map_width,
-                                        radius=self.radius, enemy=enemy)
             mw = self.map_width
             cells = sorted([c % mw, c // mw] for c in owned)
-            accepted_coords = sorted([i % mw, i // mw] for i in accepted)
-            rejected_coords = sorted([i % mw, i // mw] for i, d in decisions.items()
-                                     if d == "rejected")
             enemy_cells = sorted([i % mw, i // mw] for i in m.get("enemy_cells", ()))
             enemy_cities = [{"x": i % mw, "y": i // mw, "type": t}
                             for i, t in (m.get("enemy_cities") or {}).items()]
@@ -120,13 +114,17 @@ class FortService:
             ally_cells = sorted([i % mw, i // mw] for i in m.get("ally_cells", ()))
             ally_cities = [{"x": i % mw, "y": i // mw, "type": t}
                            for i, t in (m.get("ally_cities") or {}).items()]
-            # Recommended ZONE (user picks one owned cell in it to build a fort) —
-            # replaces per-cell rec spam + accept/reject.
-            from nta_agent.execution.fort_advisor import fort_zone
+            # Every cell a fort may stand on, and the few worth a slot (travel time saved).
             cap = self._max_forts()
-            zone = fort_zone(main, owned, fort_indices, map_width=mw,
-                             radius=self.radius, enemy=enemy)
-            zone_coords = sorted([c % mw, c // mw] for c in zone)
+            planned = {int(b["index"]) for b in building} | {int(i) for i in self._pending() or ()}
+            taken = {int(i) for i in cities} | set(fort_indices) | planned
+            zone = fort_zone(main, owned, taken, map_width=mw, radius=self.radius)
+            border = set(m.get("frontier", ())) | set(m.get("frontier_ally", ()))
+            value = advise(main, owned, set(fort_indices) | planned, border, sites=zone,
+                           fights=self._fights(), enemy=enemy,
+                           slots=max(0, cap - len(set(fort_indices) | planned)))
+            recs = value["sites"]
+            zone_coords = [[c % mw, c // mw] for c in zone]
             # P3: detect enemy touching/penetrating our convex-hull territory.
             threat = detect_incursions(owned, m.get("enemy_cells", ()),
                                        m.get("enemy_cities") or {}, main, mw)
@@ -139,11 +137,13 @@ class FortService:
             threat["summary"]["near_count"] = approach["near_count"]
             fort_coords = sorted([i % mw, i // mw] for i in fort_indices)
             payload = {"owned_count": len(owned), "owned_cells": cells,
-                       "accepted": accepted_coords, "rejected": rejected_coords,
                        "enemy_cells": enemy_cells, "enemy_cities": enemy_cities,
                        "frontier": frontier, "recommendations": recs,
                        "ally_cells": ally_cells, "ally_cities": ally_cities,
                        "fort_zone": zone_coords,
+                       # minutes off the average round trip, one per fort_zone cell
+                       "fort_gain": [value["gain"].get(c, 0) for c in zone],
+                       "trip_min": value["trip_min"],
                        "fort_count": len(fort_indices) + len(building),  # building counts to the cap
                        "building": building,
                        "forts": fort_coords, "fort_cap": cap,

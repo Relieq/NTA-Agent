@@ -105,7 +105,8 @@ def _doing(a: dict, march, rally, level_end, trip, now, mw) -> dict:
 
 
 def build_activity(state, armies, *, router=None, occupy=None, trip=None,
-                   now: float | None = None) -> dict:
+                   now: float | None = None, busy: dict | None = None) -> dict:
+    """``busy``: the long work the agent is in the middle of ({what, since}), else None."""
     now = time.time() if now is None else now
     mw = int(getattr(state, "map_width", 0) or 0) or 600
     marches = my_marches(state, router, mw=mw)
@@ -121,7 +122,7 @@ def build_activity(state, armies, *, router=None, occupy=None, trip=None,
         rows[uid] = _doing(a, marches.get(uid), rally, levels.get(uid), trip, now, mw)
     out = {"updated_at": now, "armies": rows,
            "marches": {u: m for u, m in marches.items() if m["ends_at"] > now - 5},
-           "rally": None, "cells": {}, "pick": None}
+           "rally": None, "cells": {}, "pick": None, "busy": busy}
     if rally:
         members = []
         for a in armies or []:

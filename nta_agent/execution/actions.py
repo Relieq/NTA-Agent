@@ -32,6 +32,8 @@ class Actions:
     # March router (execution/routing.Router): every move/occupy goes through it so armies
     # take the fastest route (main-city zone, city<->fort x3), not a straight line.
     router: Any = None
+    # called between the steps of long work, to keep the dashboard fresh (runtime/progress)
+    progress: Any = None
 
     @property
     def _state(self):
@@ -193,6 +195,8 @@ class Actions:
     def get_area(self, index: int, no_record: bool = True) -> dict:
         if self.router is not None and hasattr(self.router, "pump"):
             self.router.pump(self)       # reading a hundred cells: armies at a stop go on
+        if self.progress is not None:
+            self.progress()
         return self.session.request(
             "game/HD_GetAreaInfo", {"index": int(index), "noRecord": no_record}
         )

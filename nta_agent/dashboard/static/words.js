@@ -44,6 +44,11 @@ export function doing(a, act, now, lv, mw = 600) {
 }
 
 // Why a border cell was left alone. `v` = its last forecast, `max` = the loss the player allows.
+// what a long choice is about, so a busy agent does not look stuck
+export function busyText(b, now) {
+ if (!b || now - b.since < 8) return "";
+ return (b.what === "occupy_cell" ? "Đang chọn ô để đánh" : "Đang tính toán") + ", đã " + (now - b.since < 60 ? Math.floor(now - b.since) + " giây" : dur(now - b.since));
+}
 export function whyCell(v, land, max) {
  if (land && land.block) return "Địa hình, không chiếm được.";
  if (!v) return "Chưa có dự đoán trong 6 giờ qua: không có đội rảnh, hoặc agent đã tìm được ô tốt hơn trước khi xét tới ô này.";

@@ -23,7 +23,7 @@ export function progress(m, now) { return m.need_s > 0 ? Math.max(0, Math.min(1,
 export class TerrMap {
  constructor(view, landOf, onPaint) {
   this.v = view; this.landOf = landOf; this.scale = 0; this.ox = 0; this.oy = 0; this.hover = null; this.ptr = null;
-  this.d = { main: 0, own: [], enemy: [], enemyCities: [], ally: [], allyCities: [], frontier: [], zone: [], forts: [], res: [], building: [], pending: [], troops: {}, marches: [], rally: null };
+  this.d = { main: 0, own: [], enemy: [], enemyCities: [], ally: [], allyCities: [], frontier: [], sites: [], forts: [], res: [], building: [], pending: [], troops: {}, marches: [], rally: null };
   this.tips = {}; this.queued = false; this.tipText = onPaint;
  }
  attach(cv) {
@@ -36,7 +36,7 @@ export class TerrMap {
   this.d = d; const mx = kx(d.main), my = ky(d.main); this.mx = mx; this.my = my;
   this.block = d.main ? [[mx, my], [mx + 1, my], [mx, my + 1], [mx + 1, my + 1]] : [];
   const S = (a) => new Set(a.map((c) => K(c[0], c[1])));
-  this.own = S(d.own.concat(this.block)); this.enemy = S(d.enemy); this.ally = S(d.ally); this.zone = S(d.zone);
+  this.own = S(d.own.concat(this.block)); this.enemy = S(d.enemy); this.ally = S(d.ally);
   this.frontier = S(d.frontier); this.forts = S(d.forts);
   // our cells CONNECTED to the main city; the others are drawn hollow so they stand out
   const core = new Set(this.block.map((c) => K(c[0], c[1]))), q = [...core];
@@ -95,7 +95,6 @@ export class TerrMap {
   d.allyCities.forEach((p) => { if (wall(p) && see(p.x, p.y)) ring(p.x, p.y, "#cfe3ff", 2, 3); });
   d.enemyCities.forEach((p) => { if (wall(p) && see(p.x, p.y)) ring(p.x, p.y, "#0b1320", 2, 3); });
   if (L.edge) dash([2, 2], () => each(d.frontier, (x, y) => ring(x, y, "#8b949e", 1, 2)));
-  if (L.fort) dash([3, 2], () => each(d.zone, (x, y) => { box(x, y, "rgba(217,89,38,0.22)"); ring(x, y, "#d95926", 1.5, 2); }));
   if (L.lv) each(d.frontier, (x, y) => { const l = this.landOf(x, y); if (!l || !l.lv) return;
    if (l.lv >= 3) { box(x, y, "rgba(255,209,102,0.26)"); ring(x, y, "#ffd166", 1.5, 1.5); if (s >= 9) text(String(l.lv), x, y, Math.max(9, Math.min(15, s - 4)), "#ffd166", false, true); }
    else if (s >= 14) text(String(l.lv), x, y, Math.min(11, s - 5), "#8b949e"); });
@@ -107,6 +106,9 @@ export class TerrMap {
   const faded = (a, f) => { c.globalAlpha = a; f(); c.globalAlpha = 1; };
   each(d.forts, (x, y) => fort(x, y));
   each(d.res, (x, y, p) => { if (s >= 16) text(RES_ICON[p[2]] || "•", x, y, Math.min(s - 4, 14), "#fff"); else { c.fillStyle = "#f0e6d2"; c.beginPath(); c.arc(X(x) + s / 2, Y(y) + s / 2, Math.max(2, s / 4), 0, 7); c.fill(); c.strokeStyle = "#0b1320"; c.lineWidth = 1; c.stroke(); } });
+  // where the next fort is worth a slot, best first; the picked one shows the border cells it helps
+  if (L.site) { const on = d.sites.find((p) => K(p.x, p.y) === v.sel); if (on) each(on.helped, (x, y) => { box(x, y, "rgba(255,140,80,0.30)"); ring(x, y, "#ff8c50", 1.5, 2); });
+   d.sites.forEach((p, n) => { if (!see(p.x, p.y)) return; const r = Math.max(8, s * .62), a = X(p.x) + s / 2, b = Y(p.y) + s / 2; c.fillStyle = "#ff8c50"; c.strokeStyle = "#0b1320"; c.lineWidth = 2; c.beginPath(); c.arc(a, b, r, 0, 7); c.fill(); c.stroke(); text(String(n + 1), p.x, p.y, Math.round(r * 1.3), "#0b1320", false, true); }); }
   faded(.55, () => d.building.forEach((b) => { if (see(b.x, b.y)) { box(b.x, b.y, "#8957e5"); if (s >= 16) text("🏗", b.x, b.y, Math.min(s - 3, 16), "#fff"); } }));
   dash([3, 2], () => d.pending.forEach((b) => { if (see(b.x, b.y)) ring(b.x, b.y, "#8957e5", 2, 2); }));
   if (L.army) Object.values(d.troops).forEach((t) => { if (!see(t.x, t.y)) return; const f = t.state === 2 ? "#da3633" : t.state === 1 ? "#58a6ff" : "#c3c2b7"; ring(t.x, t.y, f, 2, 2); if (s >= 14) text(String(t.pawns), t.x, t.y, Math.min(13, s - 4), f, true, true); });

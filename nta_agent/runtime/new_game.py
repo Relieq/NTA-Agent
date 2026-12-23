@@ -74,7 +74,6 @@ def check_new_game(profile, cfg, state, on_event=None, services=()) -> bool:
         return False
     cleared = reset_for_new_game(cfg.profile_path, main)
     _write_json(cfg.pending_forts_path, [])
-    _write_json(cfg.fort_decisions_path, {})
     _reset_match_files(cfg)
     for svc in services or ():
         hook = getattr(svc, "reset_for_new_game", None)

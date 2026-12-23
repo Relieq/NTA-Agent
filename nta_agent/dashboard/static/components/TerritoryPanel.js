@@ -15,7 +15,7 @@ const ERR_WHY={terrain:"là địa hình không đi được", not_connected:"kh
  taken:"là đất của người khác", enemy_near:"quá gần địch"};
 const DRAFT_STATE={evaluated:"Đã đánh giá, sửa tiếp hoặc xác nhận", forts_proposed:"Bấm ô trên đường để thêm hoặc bỏ Cứ Điểm", failed:"Không đánh giá được"};
 const RES_NAME={3:"ruộng",4:"xưởng gỗ",5:"mỏ đá"};
-const LAYERS=[["zone","Vùng 6 ô"],["hull","Bao lãnh địa"],["army","Quân"],["go","Hành quân"],["lv","Cấp ô"],["edge","Biên giới"],["fort","Vùng xây Cứ Điểm"]];
+const LAYERS=[["zone","Vùng 6 ô"],["hull","Bao lãnh địa"],["army","Quân"],["go","Hành quân"],["lv","Cấp ô"],["edge","Biên giới"],["site","Gợi ý Cứ Điểm"]];
 const read=(k,d)=>{ try{ return JSON.parse(localStorage.getItem(k)) ?? d; }catch(e){ return d; } };
 const keep=(k,v)=>{ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
 const cap=(t)=>t ? t[0].toUpperCase()+t.slice(1) : t;
@@ -24,8 +24,7 @@ export default {
  components:{ MapLegend },
  setup(){
   const canvas=ref(null), sel=ref(null), legend=ref(!!read("nta.map.legend",false)), said=ref("");
-  // the fort zone paints hundreds of our cells: off until the player wants to build one
-  const layers=reactive({zone:true,hull:true,army:true,go:true,lv:true,edge:true,fort:false,...read("nta.map.layers",{})});
+  const layers=reactive({zone:true,hull:true,army:true,go:true,lv:true,edge:true,site:true,...read("nta.map.layers",{})});
   const dig=ref({state:"idle"}), digMsg=ref("");
   // the path the PLAYER draws (cell indices, in order) and whether it changed since it was evaluated
   const drawing=ref(false), route=ref([]), routeDirty=ref(false), fortSel=ref([]), hint=ref("");
@@ -33,7 +32,7 @@ export default {
   // so the player can redraw with them in view; cleared only on request.
   const marks=ref(read("nta.digMarks",{})||{}); let lastEval=0;
   const b0=Number(read("nta.digBuffer",2)); const digBuffer=ref(b0>=0&&b0<=6 ? b0 : 2);
-  const kinds=new Map();
+  const kinds=new Map(), gain=new Map();   // gain: cells a fort may stand on -> minutes saved
   const map=new TerrMap({ layers, get sel(){ return sel.value; }, get route(){ return route.value; }, get marks(){ return marks.value; },
    get draftForts(){ const d=dig.value.draft; return d && d.state==="forts_proposed" && !routeDirty.value ? fortSel.value : []; },
    get dig(){ return ["preview","active","waiting","previewing"].includes(dig.value.state) ? dig.value : null; },
@@ -56,9 +55,10 @@ export default {
    const marches=Object.entries((act&&act.marches)||{}).map(([uid,m])=>{ const l=m.ends_at-live.now+(m.later_s||0);
     return {...m, uid, name:nameOf(uid), left:l>0 ? dur(l) : ""}; });
    const d={ main:s.main_city_index||0, own:f.owned_cells||[], enemy:f.enemy_cells||[], enemyCities:f.enemy_cities||[],
-    ally:f.ally_cells||[], allyCities:f.ally_cities||[], frontier:f.frontier||[], zone:f.fort_zone||[], forts:f.forts||[],
+    ally:f.ally_cells||[], allyCities:f.ally_cities||[], frontier:f.frontier||[], sites:f.recommendations||[], forts:f.forts||[],
     res:(f.own_buildings||[]).filter(b=>b[2]>=3&&b[2]<=5),   // farms/mills/quarries, not forts
     building:f.building||[], pending:f.pending||[], troops, marches, rally:act&&act.rally };
+   gain.clear(); (f.fort_zone||[]).forEach(([x,y],n)=>gain.set(y*MW+x, (f.fort_gain||[])[n]||0));
    kinds.clear(); const put=(x,y,t)=>{ const k=y*MW+x; if(!kinds.has(k)) kinds.set(k,t); };
    const mx=d.main%MW, my=Math.floor(d.main/MW); [[mx,my],[mx+1,my],[mx,my+1],[mx+1,my+1]].forEach(([x,y])=>put(x,y,"thành chính"));
    d.forts.forEach(([x,y])=>put(x,y,"Cứ Điểm")); d.res.forEach(([x,y,t])=>put(x,y,RES_NAME[t]));
@@ -135,6 +135,9 @@ export default {
 
   // ---- side column --------------------------------------------------------------
   const F=computed(()=>live.forts||{});
+  const sites=computed(()=>F.value.recommendations||[]);
+  const min=(v)=>String(Math.round(v*10)/10).replace(".",",");
+  function goSite(p){ layers.site=true; sel.value=p.index; map.center(p.x,p.y,20); }
   const act=computed(()=>alive() ? live.act : null);
   const rally=computed(()=>act.value&&act.value.rally);
   const rallyLand=computed(()=>rally.value ? landText(rally.value.xy[1]*MW+rally.value.xy[0]) : "");
@@ -152,7 +155,7 @@ export default {
     why="Phải "+r.members.length+" đội cùng đánh mới sạch. "+(late.length ? "Đang đợi "+list(late)+"." : "Các đội đã tới đủ."); }
    else if(k==="biên giới trống" && act.value){ title="Vì sao chưa đánh"; why=whyCell(v,l,((live.profile||{}).occupy||{}).max_loss); }
    return { at:cell(i), kind:[cap(k),landText(i)].filter(Boolean).join(", ")+".", armies:t ? t.armies : [], title, why, mark:markText(i),
-    zone:map.zone && map.zone.has(i), capped:F.value.fort_cap>0 && F.value.fort_count>=F.value.fort_cap,
+    fort:gain.has(i), gain:gain.get(i), rank:sites.value.findIndex(s=>s.index===i)+1, site:sites.value.find(s=>s.index===i), capped:F.value.fort_cap>0 && F.value.fort_count>=F.value.fort_cap,
     dig:(k==="trống"||k==="biên giới trống") && !(l&&l.block) }; });
   async function buildFort(){ const i=sel.value, r=await postJSON("/api/forts/build",{index:i});
    said.value=(r&&r.ok) ? "Đã gửi lệnh xây Cứ Điểm tại "+cell(i)+"." : ((r&&r.error)||"Không gửi được lệnh"); sel.value=null; refresh.forts();
@@ -166,7 +169,7 @@ export default {
   return { canvas, map, sel, layers, LAYERS, legend, said, dig, digMsg, drawing, route, routeDirty, hint, digBuffer, markCount, clearMarks,
    digHere, startDraw, stopDraw, undoCell, clearRoute, evaluateRoute, editSuggestion, confirmPath, digConfirm, digCancel, digDismiss,
    digReplan, cancelDraft, draftErrors, onDown, onMove, onUp, onLeave, F, rally, rallyLand, mates, teams, goTeam, goCell, pop, buildFort,
-   fortLeft, DIG_STATE, DIG_REASON, ERR_WHY, DRAFT_STATE, xy, dur, num };
+   fortLeft, sites, min, goSite, DIG_STATE, DIG_REASON, ERR_WHY, DRAFT_STATE, xy, dur, num };
  },
  template:`<div class="col" style="gap:14px">
   <div class="row apart"><h1>Lãnh thổ</h1><div class="row tight"><button @click="map.zoom(1.25)">Phóng to</button><button @click="map.zoom(.8)">Thu nhỏ</button>
@@ -186,7 +189,10 @@ export default {
      <p>{{ pop.kind }}</p><span v-for="a in pop.armies" :key="a.uid">{{ a.name }}: {{ a.pawns }} lính, {{ a.label }}</span>
      <p v-if="pop.title"><b>{{ pop.title }}</b><br><span class="mu">{{ pop.why }}</span></p>
      <p v-if="pop.mark" class="mu">Lần đánh giá dig gần nhất: {{ pop.mark }}.</p>
-     <template v-if="pop.zone"><p v-if="pop.capped" class="warn">Đã đủ số Cứ Điểm.</p><button v-else class="go" @click="buildFort">Xây Cứ Điểm ở đây</button></template>
+     <template v-if="pop.fort">
+      <p v-if="pop.site"><b>Gợi ý Cứ Điểm số {{ pop.rank }}</b><br><span class="mu">Bớt khoảng {{ min(pop.site.each) }} phút mỗi chuyến đi và về tới {{ pop.site.helped.length }} ô biên đang tô cam.</span></p>
+      <p v-else-if="!pop.capped" class="mu">{{ pop.gain>=0.05 ? "Xây Cứ Điểm ở đây bớt trung bình "+min(pop.gain)+" phút mỗi chuyến." : "Xây Cứ Điểm ở đây gần như không làm chuyến đi nào nhanh hơn." }}</p>
+      <p v-if="pop.capped" class="warn">Đã đủ số Cứ Điểm.</p><button v-else class="go" @click="buildFort">Xây Cứ Điểm ở đây</button></template>
      <template v-if="pop.dig"><button @click="digHere">Gợi ý đường tới đây</button>
       <label class="row tight">Cách địch ít nhất <input type="number" min="0" max="6" v-model="digBuffer" style="width:72px"> ô</label></template></section>
     <section v-if="drawing || route.length || dig.draft || markCount" class="pn act col digcard" style="gap:10px">
@@ -230,6 +236,11 @@ export default {
      <div class="row tight"><button v-for="f in (F.forts||[])" :key="f.join()" class="sm" @click="goCell(f)">{{ xy(f) }}</button></div>
      <p v-if="(F.building||[]).length" style="margin-top:10px">Đang xây: {{ F.building.map(b=>xy([b.x,b.y])+" "+fortLeft(b)).join(", ") }}.</p>
      <p v-if="(F.pending||[]).length" style="margin-top:10px">Chờ xây: {{ F.pending.map(b=>xy([b.x,b.y])).join(", ") }}. <span class="mu">Ưu tiên hơn công trình khác, xây khi đủ tài nguyên.</span></p>
-     <p class="mu" style="margin-top:10px">{{ F.fort_cap && F.fort_count>=F.fort_cap ? "Đã đủ số Cứ Điểm." : "Có "+(F.fort_zone||[]).length+" ô nên xây, bật lớp Vùng xây Cứ Điểm để thấy rồi bấm vào một ô để xây." }}</p></section>
+     <p v-if="F.fort_cap && F.fort_count>=F.fort_cap" class="mu" style="margin-top:10px">Đã đủ số Cứ Điểm.</p>
+     <template v-else-if="sites.length"><h3 style="margin:14px 0 4px">Nên xây tiếp ở đâu</h3>
+      <button v-for="(p,n) in sites" :key="p.index" class="bare li" @click="goSite(p)" style="display:flex;gap:12px;border-top:1px solid var(--border);border-radius:0;padding:7px 0;align-items:baseline">
+       <b>{{ n+1 }}</b><b style="flex:0 0 76px">{{ xy([p.x,p.y]) }}</b><span style="flex:1;min-width:0;font-weight:400">Bớt {{ min(p.each) }} phút mỗi chuyến tới {{ p.helped.length }} ô biên</span></button>
+      <p class="mu" style="margin-top:8px">Một chuyến từ thành ra biên rồi về hiện mất trung bình {{ min(F.trip_min) }} phút, xây đủ các ô trên còn {{ min(sites[sites.length-1].trip_after) }} phút. Nơi hay đánh trong 3 ngày qua được tính nặng hơn.</p></template>
+     <p v-else class="mu" style="margin-top:10px">Chưa có ô nào đáng tốn một Cứ Điểm. Bấm vào ô của bạn ngoài vùng 6 ô nếu vẫn muốn xây.</p></section>
    </div></div></div>`
 };

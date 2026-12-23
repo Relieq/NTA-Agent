@@ -138,8 +138,12 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         agent.captcha = CaptchaSolver(agent.actions, config)
     from nta_agent.runtime.brain_service import BrainService
     brain = BrainService(profile, cfg, on_event=on_event, actions=agent.actions)
+    from nta_agent.runtime import fort_queue as _fort_queue
+    from nta_agent.runtime.fight_log import RecentFights
     from nta_agent.runtime.fort_service import FortService
-    forts = FortService(cfg, agent.actions, on_event=on_event)
+    _fights = RecentFights(cfg.event_log_path.with_name("events.prev.jsonl"), cfg.event_log_path)
+    forts = FortService(cfg, agent.actions, on_event=on_event, fights=_fights.cells,
+                        pending=lambda: _fort_queue.load(cfg.pending_forts_path))
     # free extras: lucky wheel, free gold / war token, newbie pack days (never buys anything)
     from nta_agent.runtime.free_rewards import FreeRewards
     free_rewards = FreeRewards(agent.actions, cfg.free_rewards_path, on_event=on_event)
@@ -226,7 +230,12 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     router.paused = lambda: read_mode(cfg.control_path) == "pause"
     # choosing a cell can take minutes of forecasts: armies due at a stop go on meanwhile
     from nta_agent.execution.predictors.sim_bridge import get_bridge
-    get_bridge().before_forecast = lambda: router.pump(agent.actions)
+
+    def _between_steps():
+        router.pump(agent.actions)
+        if agent.actions.progress is not None:
+            agent.actions.progress()
+    get_bridge().before_forecast = _between_steps
 
     def _ally_cells():
         # ally land an army may stand on (the client's move button works on `isOneAlliance` cells)
@@ -555,19 +564,35 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         p.write_text(json.dumps(health.status(session.last_activity), ensure_ascii=False),
                      encoding="utf-8")
 
-    def _write_activity(state):   # army activity, marches, rally, cell verdicts (dashboard)
+    def _write_activity(state, busy=None):   # army activity, marches, rally, cell verdicts
         import json as _json
 
         from nta_agent.runtime.activity import build_activity, write_activity
         armies = _json.loads(cfg.armies_path.read_text(encoding="utf-8"))
         write_activity(cfg.activity_path, build_activity(
-            state, armies, router=router, occupy=_occupy_rule, trip=_level_trip.active()))
+            state, armies, router=router, occupy=_occupy_rule, trip=_level_trip.active(),
+            busy=busy))
+
+    def _snapshot(state):   # "how old" counts from the last word of the server, push or answer
+        state.updated_at = max(state.updated_at, float(getattr(session, "last_activity", 0) or 0))
+        write_snapshot(state, cfg.snapshot_path)
+
+    def _write_progress(since):   # in the middle of a long choice
+        session.sync()
+        if service is not None:
+            _safe(service.refresh_armies)
+        _snapshot(session.state)
+        _write_health()
+        _write_activity(session.state, {"what": getattr(engine, "current", ""), "since": since})
+
+    from nta_agent.runtime.progress import Progress
+    progress = agent.actions.progress = Progress(_write_progress)
 
     def on_tick(i, fired, state):
         # FIRST: a new match drops the old armies / dig / buffers state before anything acts on it
         # (dig.tick used to run first and, on the previous match's dig, blocked the loop for minutes)
         _safe(lambda: check_new_game(profile, cfg, state, on_event, services=[dig]))
-        _safe(write_snapshot, state, cfg.snapshot_path)
+        _safe(_snapshot, state)
         _safe(log.tick, i, fired, state)
         _safe(_write_health)
         _safe(alerts.tick, state)  # observe-only: runs even when paused/captured
@@ -588,6 +613,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         _safe(_write_activity, state)
         if read_mode(cfg.control_path) != "pause":
             _safe(free_rewards.tick, state)
+        progress.tick_done()
 
     from nta_agent.runtime.keepawake import KeepAwake
     _awake = KeepAwake(enabled=bool(getattr(cfg, "keep_awake", True)))
