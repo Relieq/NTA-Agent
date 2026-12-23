@@ -661,6 +661,60 @@ def read_territory_view(cfg) -> dict:
             "garrisons": st.get("garrisons") or [], "map_width": mw}
 
 
+LAND_MARGIN = 30       # cells around our land whose level the map shows
+_LAND_CACHE: dict = {}  # {"key": (map, box), "view": {...}}
+
+
+def read_land_view(cfg, world=None) -> dict:
+    """Level and resource of every cell around our land, one character a cell (rows from
+    ``y0`` up): '.' impassable, '0' no resource, 'A'.. = (type 0 food, 1 wood, 2 stone) * 5 +
+    level - 1. Static map data shipped with the game: no request is sent."""
+    f = read_forts_view(cfg)
+    pts = [(int(c[0]), int(c[1])) for c in f["owned_cells"]]
+    if not pts:
+        return {"t": ""}
+    mw = int(read_state(cfg.snapshot_path).get("map_width") or 600)
+    edge = pts + [(int(c[0]), int(c[1])) for c in f["frontier"]]
+    x0 = max(0, min(p[0] for p in edge) - LAND_MARGIN)
+    x1 = min(mw - 1, max(p[0] for p in edge) + LAND_MARGIN)
+    y0 = max(0, min(p[1] for p in edge) - LAND_MARGIN)
+    y1 = min(mw - 1, max(p[1] for p in edge) + LAND_MARGIN)
+    if world is None:
+        from nta_agent.execution.worldmap import shared_world
+        world = shared_world()
+    owned = [y * mw + x for x, y in pts]
+    if world.match_ratio(owned) < 0.9 and (not world.detect(owned)
+                                           or world.match_ratio(owned) < 0.9):
+        return {"t": ""}          # none of the shipped maps is this match's
+    key = (world.name, x0, x1, y0, y1)
+    if _LAND_CACHE.get("key") != key:
+        out = []
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                row = world.land(y * mw + x)
+                kind, lv = int(row.get("type", 0) or 0), int(row.get("lv", 0) or 0)
+                if row.get("occupy") != 1:
+                    out.append(".")
+                elif kind in (3, 4, 5) and 1 <= lv <= 5:
+                    out.append(chr(65 + (kind - 3) * 5 + lv - 1))
+                else:
+                    out.append("0")
+        _LAND_CACHE.update(key=key, view={"x0": x0, "x1": x1, "y0": y0, "y1": y1,
+                                          "t": "".join(out)})
+    return _LAND_CACHE["view"]
+
+
+def read_activity(cfg) -> dict:
+    """What each army is doing (activity.json, written by the agent every tick)."""
+    try:
+        d = json.loads(Path(cfg.activity_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    base = {"updated_at": 0, "armies": {}, "marches": {}, "rally": None, "cells": {},
+            "pick": None}
+    return {**base, **d} if isinstance(d, dict) else base
+
+
 def read_forts_view(cfg) -> dict:
     """Fort recommendations (owned count + recs) from forts.json, if present."""
     try:
@@ -1398,6 +1452,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, read_profile_view(cfg))
         elif parsed.path == "/api/territory":
             self._json(200, read_territory_view(cfg))
+        elif parsed.path == "/api/activity":
+            self._json(200, read_activity(cfg))
+        elif parsed.path == "/api/land":
+            self._json(200, read_land_view(cfg))
         elif parsed.path == "/api/forts":
             self._json(200, read_forts_view(cfg))
         elif parsed.path == "/api/lobby":
