@@ -448,6 +448,7 @@ class OccupyCell:
     _cooldown: int = 0
     _state_ref: object = None  # stashed for act()'s formation optimization
     _land_ref: int = 0
+    _cells: object = None      # CellMemory: what the server said about the frontier cells
     _sim_fail: str = ""        # last reason the engine sim was skipped (diagnostic)
     _stamina: int = 0          # stamina on hand this sweep (a chest only drops if it covers the cost)
     _main: int = 0             # main city index this sweep (distance picks the landAttr row)
@@ -1261,6 +1262,12 @@ class OccupyCell:
 
         def get_area(i):
             return actions.get_area(i).get("data", {})
+
+        from nta_agent.execution.cell_memory import CellMemory
+        if self._cells is None:
+            self._cells = CellMemory()
+        cells = self._cells
+        cells.start_sweep((str(state.user.uid), int(state.main_city_index)))
         # Primary: follow the OWNED FRONTIER from map chunks (grows with territory,
         # no fixed radius). Fall back to a fixed-radius probe around the city + idle
         # armies only if the chunk scan fails or yields no frontier.
@@ -1279,7 +1286,13 @@ class OccupyCell:
                                               + abs(c // 600 - main_i // 600), c))
             frontier |= set(near_ally[:self.ally_frontier_max])
             if frontier:
-                cands = discover_frontier(get_area, frontier, state.user.uid)
+                cells.keep_only(frontier)
+                try:   # one of our armies there: fighting or about to — always look again
+                    for a in actions.get_player_armys():
+                        cells.drop(int(a.get("index", 0) or 0))
+                except Exception:
+                    cells.clear()
+                cands = discover_frontier(lambda i: cells.read(i, get_area), frontier, state.user.uid)
                 self._label_lands(cands, scanned.get("owned"))
         except Exception:
             frontier = None
@@ -1554,6 +1567,13 @@ class OccupyCell:
                         "armies": [a.get("name") or a.get("uid") for a in ry[0]],
                         "for_target": ry[1], "for_target_xy": [ry[1] % w, ry[1] // w]})
                 return True
+            return False
+        # The guardians may come from memory: look once more before sending anyone.
+        if not cells.still_true(plan.target, get_area):
+            if self.on_event:
+                self.on_event("cell_changed", {
+                    "cell": plan.target, "xy": [plan.target % 600, plan.target // 600]})
+            self._cooldown = 0            # choose again next tick, from fresh answers
             return False
         self._rally = None
         self._heal = None
