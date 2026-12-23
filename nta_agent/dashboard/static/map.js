@@ -147,7 +147,7 @@ export class TerrMap {
   if (s < 10) return; const L = this.v.layers, go = L.go ? this.d.marches : [], put = [], want = [];
   const fits = (r) => r[0] > ML && r[1] > MT && r[0] + r[2] < this.w && r[1] + r[3] < this.h && put.every((p) => r[0] >= p[0] + p[2] || p[0] >= r[0] + r[2] || r[1] >= p[1] + p[3] || p[1] >= r[1] + r[3]);
   if (L.army) Object.values(this.d.troops).forEach((t) => { put.push([this.sx(t.x), this.sy(t.y), s, s]); const l = t.armies.filter((a) => !go.some((m) => m.uid === a.uid)); if (l.length) want.push([l.map((a) => a.name).join(", "), this.mid([t.x, t.y]), s / 2]); });
-  if (L.go) { const r = this.d.rally; if (r) { const p = this.mid(r.xy); put.push([p[0] - s / 2, p[1] - s / 2, s, s]); want.unshift(["Hội quân " + r.members.filter((m) => m.arrived).length + "/" + r.members.length, p, s / 2 + 2]); }
+  if (L.go) { const r = this.d.rally; if (r) { const p = this.mid(r.xy); put.push([p[0] - s / 2, p[1] - s / 2, s, s]); want.unshift([(r.fighting ? "Đang đánh " : "Hội quân ") + r.members.filter((m) => m.arrived).length + "/" + r.members.length, p, s / 2 + 2]); }
    go.forEach((m) => { const q = this.tips[m.uid]; if (!q) return; put.push([q[0] - 8, q[1] - 8, 16, 16]); want.push([m.name + (m.left ? ", " + m.left : ""), q, 8]); }); }
   c.font = "600 12px 'Be Vietnam Pro','Segoe UI',system-ui"; c.textBaseline = "middle"; c.textAlign = "left";
   want.forEach(([t, p, r]) => { if (p[0] < ML || p[1] < MT || p[0] > this.w || p[1] > this.h) return; const w = c.measureText(t).width + 10, h = 18; let best = null;

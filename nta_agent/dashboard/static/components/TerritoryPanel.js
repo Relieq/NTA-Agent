@@ -140,7 +140,7 @@ export default {
   const rallyLand=computed(()=>rally.value ? landText(rally.value.xy[1]*MW+rally.value.xy[0]) : "");
   const rallyLv=computed(()=>{ const l=rally.value&&landOf(rally.value.xy[0],rally.value.xy[1]); return l ? l.lv : 0; });
   const mates=computed(()=>(rally.value ? rally.value.members : []).map(m=>{ const s=m.left_s==null ? null : m.left_s-(live.now-live.act.updated_at);
-   return { uid:m.uid, name:m.name, here:m.arrived, text: m.arrived ? "Đã tới" : s==null ? "Chưa xuất phát" : s>0 ? "Còn "+dur(s) : "Sắp tới" }; }));
+   return { uid:m.uid, name:m.name, here:m.arrived, text: m.fighting ? "Đang đánh" : m.arrived ? "Đã tới" : m.busy ? "Đang đánh ô khác" : s==null ? "Chưa xuất phát" : s>0 ? "Còn "+dur(s) : "Sắp tới" }; }));
   const teams=computed(()=>live.armies.map(a=>({ uid:a.uid, name:a.name||a.uid, index:a.index, ...doing(a, act.value, live.now, rallyLv.value) })));
   function goTeam(t){ const p=layers.go && map.tips[t.uid]; if(p) map.center((p[0]-map.ox)/map.scale-.5, MW-.5-(p[1]-map.oy)/map.scale, 26);
    else map.center(t.index%MW, Math.floor(t.index/MW), 26); }
@@ -220,7 +220,7 @@ export default {
       <button v-if="['preview','active','waiting','failed'].includes(dig.state)" :disabled="dig.pending" @click="digReplan">{{ dig.mode==='drawn' ? "Đánh giá lại" : "Tìm đường khác" }}</button>
       <button v-if="['preview','previewing','active','waiting'].includes(dig.state)" @click="digCancel">Hủy mục tiêu</button>
       <button v-if="['done','cancelled','failed'].includes(dig.state)" :disabled="dig.pending" @click="digDismiss">Đóng</button></div></section>
-    <section v-if="rally" class="pn"><button class="bare" @click="goCell(rally.xy)"><b style="font-size:17px">Hội quân đánh ô {{ xy(rally.xy) }}</b><br><span class="mu">{{ rallyLand ? rallyLand[0].toUpperCase()+rallyLand.slice(1)+". " : "" }}Bấm để xem trên bản đồ.</span></button>
+    <section v-if="rally" class="pn"><button class="bare" @click="goCell(rally.xy)"><b style="font-size:17px">{{ rally.fighting ? "Đang đánh ô" : "Hội quân đánh ô" }} {{ xy(rally.xy) }}</b><br><span class="mu">{{ rallyLand ? rallyLand[0].toUpperCase()+rallyLand.slice(1)+". " : "" }}Bấm để xem trên bản đồ.</span></button>
      <div v-for="m in mates" :key="m.uid" class="li row apart" style="padding:7px 0"><span>{{ m.name }}</span><span :class="m.here?'good':'mu'">{{ m.text }}</span></div></section>
     <section class="pn"><h2 style="margin-bottom:6px">Các đội</h2>
      <button v-for="t in teams" :key="t.uid" class="bare li" @click="goTeam(t)" style="display:flex;gap:12px;border-top:1px solid var(--border);border-radius:0;padding:7px 0;align-items:baseline">
