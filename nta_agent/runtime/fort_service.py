@@ -22,13 +22,15 @@ FORT_BUILD_ID = 2102  # Cứ Điểm
 
 class FortService:
     def __init__(self, cfg, actions, on_event=None, scan=None,
-                 max_count_fn=None, fights=None, pending=None, map_width=600, radius=6,
+                 max_count_fn=None, world=None, pending=None, map_width=600, radius=6,
                  rescan_every_s: float = 180.0, approach_radius: int = 8, clock=None):
         self.cfg = cfg
         self.actions = actions
         self._on_event = on_event or (lambda *a: None)
         self._scan = scan or scan_map
-        self._fights = fights or (list)      # cells attacked lately (one per attack)
+        self._world = world                        # () -> WorldMap; default: the shared one
+        self.outlook = None      # land ahead (execution/outlook), also read by OccupyCell
+        self._advice_key = self._advice = None
         self._pending = pending or (list)    # forts the player queued
         self._max_count_fn = max_count_fn
         self.map_width = map_width
@@ -51,6 +53,34 @@ class FortService:
             return int(GameConfig.load().max_count(FORT_BUILD_ID))
         except Exception:
             return 1
+
+    def _advise(self, main, owned, forts, zone, enemy, ally, cap) -> dict:
+        """The land ahead and the sites worth a fort; worked out again only when the land,
+        the neighbours or the forts changed."""
+        key = tuple(map(frozenset, (owned, forts, zone, enemy, ally))) + (main, cap)
+        if key == self._advice_key:
+            return self._advice
+        from nta_agent.execution.outlook import look_ahead
+        self.outlook, rich = None, {}
+        try:
+            if self._world is None:
+                from nta_agent.execution.worldmap import shared_world
+                self._world = shared_world
+            world = self._world()
+            # a map that does not explain our own cells is another server's
+            if world.match_ratio(owned) >= 0.9 or (world.detect(owned)
+                                                   and world.match_ratio(owned) >= 0.9):
+                self.outlook = look_ahead(owned, enemy | ally, world)
+                rich = self.outlook.rich
+        except Exception as e:      # no map data: no advice, everything else goes on
+            sys.stderr.write(f"[fort] land ahead unknown: {e}\n")
+        self._advice = advise(main, zone, forts, rich, enemy=enemy, slots=max(0, cap - len(forts)))
+        self._advice_key = key
+        return self._advice
+
+    def rich_steps(self) -> dict:
+        """{cell: steps to the nearest rich cell ahead}; empty until the first scan."""
+        return self.outlook.steps if self.outlook is not None else {}
 
     def tick(self, state) -> None:
         try:
@@ -114,15 +144,13 @@ class FortService:
             ally_cells = sorted([i % mw, i // mw] for i in m.get("ally_cells", ()))
             ally_cities = [{"x": i % mw, "y": i // mw, "type": t}
                            for i, t in (m.get("ally_cities") or {}).items()]
-            # Every cell a fort may stand on, and the few worth a slot (travel time saved).
+            # Every cell a fort may stand on, and the few worth a slot (rich land ahead).
             cap = self._max_forts()
             planned = {int(b["index"]) for b in building} | {int(i) for i in self._pending() or ()}
             taken = {int(i) for i in cities} | set(fort_indices) | planned
             zone = fort_zone(main, owned, taken, map_width=mw, radius=self.radius)
-            border = set(m.get("frontier", ())) | set(m.get("frontier_ally", ()))
-            value = advise(main, owned, set(fort_indices) | planned, border, sites=zone,
-                           fights=self._fights(), enemy=enemy,
-                           slots=max(0, cap - len(set(fort_indices) | planned)))
+            ally = set(m.get("ally_cells", ())) | set((m.get("ally_cities") or {}).keys())
+            value = self._advise(main, owned, set(fort_indices) | planned, zone, enemy, ally, cap)
             recs = value["sites"]
             zone_coords = [[c % mw, c // mw] for c in zone]
             # P3: detect enemy touching/penetrating our convex-hull territory.
@@ -141,9 +169,8 @@ class FortService:
                        "frontier": frontier, "recommendations": recs,
                        "ally_cells": ally_cells, "ally_cities": ally_cities,
                        "fort_zone": zone_coords,
-                       # minutes off the average round trip, one per fort_zone cell
-                       "fort_gain": [value["gain"].get(c, 0) for c in zone],
-                       "trip_min": value["trip_min"],
+                       # rich cells a fort there would bring nearer, one per fort_zone cell
+                       "fort_rich": [value["serves"].get(c, 0) for c in zone],
                        "fort_count": len(fort_indices) + len(building),  # building counts to the cap
                        "building": building,
                        "forts": fort_coords, "fort_cap": cap,

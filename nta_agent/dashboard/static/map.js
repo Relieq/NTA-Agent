@@ -106,8 +106,8 @@ export class TerrMap {
   const faded = (a, f) => { c.globalAlpha = a; f(); c.globalAlpha = 1; };
   each(d.forts, (x, y) => fort(x, y));
   each(d.res, (x, y, p) => { if (s >= 16) text(RES_ICON[p[2]] || "•", x, y, Math.min(s - 4, 14), "#fff"); else { c.fillStyle = "#f0e6d2"; c.beginPath(); c.arc(X(x) + s / 2, Y(y) + s / 2, Math.max(2, s / 4), 0, 7); c.fill(); c.strokeStyle = "#0b1320"; c.lineWidth = 1; c.stroke(); } });
-  // where the next fort is worth a slot, best first; the picked one shows the border cells it helps
-  if (L.site) { const on = d.sites.find((p) => K(p.x, p.y) === v.sel); if (on) each(on.helped, (x, y) => { box(x, y, "rgba(255,140,80,0.30)"); ring(x, y, "#ff8c50", 1.5, 2); });
+  // where the next fort is worth a slot, best first; the picked one shows the rich cells it is for
+  if (L.site) { const on = d.sites.find((p) => K(p.x, p.y) === v.sel); if (on) each(on.rich || [], (x, y) => { box(x, y, "rgba(255,140,80,0.30)"); ring(x, y, "#ff8c50", 1.5, 2); });
    d.sites.forEach((p, n) => { if (!see(p.x, p.y)) return; const r = Math.max(8, s * .62), a = X(p.x) + s / 2, b = Y(p.y) + s / 2; c.fillStyle = "#ff8c50"; c.strokeStyle = "#0b1320"; c.lineWidth = 2; c.beginPath(); c.arc(a, b, r, 0, 7); c.fill(); c.stroke(); text(String(n + 1), p.x, p.y, Math.round(r * 1.3), "#0b1320", false, true); }); }
   faded(.55, () => d.building.forEach((b) => { if (see(b.x, b.y)) { box(b.x, b.y, "#8957e5"); if (s >= 16) text("🏗", b.x, b.y, Math.min(s - 3, 16), "#fff"); } }));
   dash([3, 2], () => d.pending.forEach((b) => { if (see(b.x, b.y)) ring(b.x, b.y, "#8957e5", 2, 2); }));

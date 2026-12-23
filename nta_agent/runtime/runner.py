@@ -139,10 +139,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     from nta_agent.runtime.brain_service import BrainService
     brain = BrainService(profile, cfg, on_event=on_event, actions=agent.actions)
     from nta_agent.runtime import fort_queue as _fort_queue
-    from nta_agent.runtime.fight_log import RecentFights
     from nta_agent.runtime.fort_service import FortService
-    _fights = RecentFights(cfg.event_log_path.with_name("events.prev.jsonl"), cfg.event_log_path)
-    forts = FortService(cfg, agent.actions, on_event=on_event, fights=_fights.cells,
+    forts = FortService(cfg, agent.actions, on_event=on_event,
                         pending=lambda: _fort_queue.load(cfg.pending_forts_path))
     # free extras: lucky wheel, free gold / war token, newbie pack days (never buys anything)
     from nta_agent.runtime.free_rewards import FreeRewards
@@ -334,6 +332,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
             rule.threats_source = _enemy_from_forts  # defend contested border cells (P2)
             rule.territory_source = _territory_from_forts  # heal / dig staging cells
             rule.route_terrain = _route_terrain            # rank targets by routed march time
+            rule.rich_steps = forts.rich_steps             # of equal cells: the way to rich land
             rule.lessons_source = _active_lessons  # Inc 3: contextual lesson recall
             rule.dig_source = dig.next_target      # dig the planned path (after confirm)
             rule.dig_hard_sink = dig.report_hard
