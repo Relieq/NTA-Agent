@@ -1,11 +1,12 @@
 """Engine march formula + route choice. speed=360 -> 1 cell = 10 s (C), so the numbers are
 the hand-computed cell counts x C divided by the engine's multiplier (the engine floors a
 boosted leg at 1 s, so 1 cell must be well above that)."""
+from itertools import pairwise, permutations
 from types import SimpleNamespace
 
 import pytest
 
-from nta_agent.execution.routing import Terrain, plan
+from nta_agent.execution.routing import STOP_COST_S, Terrain, plan
 
 W = 600
 S = 360
@@ -302,7 +303,7 @@ def test_heals_on_way_when_the_route_stops_in_the_city_or_a_fort():
     r = Router(lambda: T)
     far = i(140, 100)
     stops, _ = plan(i(112, 104), i(88, 98), T, attack=True, speed=S)
-    assert r.heals_on_way(i(112, 104), i(88, 98)) == any(T.is_hub(c) for c in stops)
+    assert r.heals_on_way(i(112, 104), i(88, 98), speed=S) == any(T.is_hub(c) for c in stops)
     assert r.heals_on_way(i(150, 100), i(152, 100)) is False        # straight, no stop
     assert r.heals_on_way(far, far) is False
     assert Router(lambda: None).heals_on_way(MAIN, far) is False
@@ -328,3 +329,113 @@ def test_the_forecast_sees_an_army_healed_when_its_route_passes_a_hub():
     assert healed[0]["pawns"][0]["hp"][0] == 467 and healed[0]["index"] == 11
     as_is = OccupyCell._from_launch([army], 99, SimpleNamespace(router=R(False)))
     assert as_is[0]["pawns"][0]["hp"] == [260, 467]
+
+
+# ---- as many stops as pay, only at allowed places (user 2026-12-23) -------- #
+def _live():
+    """The land around the live city: (266,579), its edge, and the two forts Đội 5 used."""
+    main = i(266, 579)
+    owned = {i(x, y) for x in range(255, 281) for y in range(556, 592)}
+    return Terrain(main=main, forts={i(264, 566), i(267, 573)}, owned=owned)
+
+
+def test_edge_then_city_then_fort_is_allowed():
+    # live 2026-12-23: Đội 5 (279,583) -> (264,556) walked 15 cells home at plain speed,
+    # because a third stop could not be a fort
+    t = _live()
+    start, dest = i(279, 583), i(264, 556)
+    stops, secs = plan(start, dest, t, attack=True)
+    assert t.ring(stops[0]) == 6 and not t.is_hub(stops[0])
+    assert t.main in stops and stops[-1] == i(264, 566)
+    old = [start, t.main, i(264, 566)]
+    was = sum(t.leg_s(a, b, move=True) + STOP_COST_S for a, b in pairwise(old))
+    assert secs < was + t.leg_s(old[-1], dest, move=False)
+
+
+@pytest.mark.parametrize("attack", [True, False])
+def test_no_allowed_route_is_faster(attack):
+    """Against every route of up to three stops, by brute force on a small land."""
+    edge = {i(94, 100), i(107, 100), i(100, 107), i(106, 102)}
+    t = Terrain(main=MAIN, forts={FORT, i(100, 80)}, owned=edge)
+    places = [MAIN, FORT, i(100, 80), *edge]
+    for start, dest in [(i(88, 98), i(112, 104)), (i(100, 78), i(101, 112)), (MAIN, i(100, 77)),
+                        (i(109, 99), i(98, 79)), (i(103, 100), i(90, 90))]:
+        def cost(path, start=start, dest=dest):
+            pts = [start, *path, dest]
+            return sum(t.leg_s(a, b, move=not attack or b != dest, speed=S)
+                       for a, b in pairwise(pts)) + 7 * len(path)
+        best = min(cost(p) for n in range(4) for p in permutations(places, n)
+                   if start not in p and dest not in p)
+        stops, secs = plan(start, dest, t, attack=attack, speed=S, stop_s=7)
+        assert secs == pytest.approx(cost(stops)) and secs <= best + 1e-6
+        assert set(stops) <= set(places)
+
+
+class _Clocked(Acts):
+    """A game whose marches take ``march_s`` seconds of a clock the test moves."""
+
+    def __init__(self, armies, march_s=100):
+        super().__init__(armies)
+        self.now, self.march_s, self.asked = 1000.0, march_s, 0
+
+    def get_player_armys(self, raw=False):
+        self.asked += 1
+        return self.armies
+
+    def get_marches(self):
+        _kind, cell, uids = self.calls[-1]
+        at = next(a["index"] for a in self.armies if a["uid"] in uids)
+        return {"list": [{"startIndex": at, "targetIndex": cell, "surplusTime": self.march_s * 1000}]}
+
+
+def _on_the_way():
+    a = _army("A", i(93, 100))
+    acts = _Clocked([a])
+    r = Router(lambda: T, on_event=lambda *_: None, clock=lambda: acts.now)
+    r.send(acts, [a], i(109, 101), attack=True)
+    assert r.routes, "needs a route with a stop"
+    a["state"] = 1
+    return a, acts, r
+
+
+def test_pump_sends_the_next_leg_as_soon_as_it_is_due():
+    a, acts, r = _on_the_way()
+    first = acts.calls[0][1]
+    acts.now += 50
+    r.pump(acts)
+    assert acts.asked == 0 and len(acts.calls) == 1      # still walking: nothing asked
+    acts.now += 51
+    a.update(index=first, state=0)
+    r.pump(acts)
+    assert len(acts.calls) == 2
+    r.pump(acts)
+    assert acts.asked == 1                                # not again before the next leg ends
+
+
+def test_pump_waits_while_paused_and_never_cuts_into_a_send():
+    a, acts, r = _on_the_way()
+    acts.now += 200
+    a.update(index=acts.calls[0][1], state=0)
+    r.paused = lambda: True
+    r.pump(acts)
+    assert len(acts.calls) == 1
+    r.paused = lambda: False
+    r._working = True
+    r.pump(acts)
+    assert len(acts.calls) == 1
+    r._working = False
+    r.pump(acts)
+    assert len(acts.calls) == 2
+
+
+def test_forecasts_and_cell_reads_let_armies_go_on():
+    from nta_agent.execution.actions import Actions
+    from nta_agent.execution.predictors.sim_bridge import SimBridge
+    seen = []
+    b = SimBridge()
+    b._send = lambda *_: {"win": True}
+    b.before_forecast = lambda: seen.append("sim") or 1 / 0       # a failing errand is ignored
+    assert b.forecast({"x": 1})["win"] is True and seen == ["sim"]
+    acts = Actions(SimpleNamespace(request=lambda *_: {"ok": 1}, state=None))
+    acts.router = SimpleNamespace(pump=lambda _a: seen.append("area"))
+    assert acts.get_area(5) == {"ok": 1} and seen == ["sim", "area"]

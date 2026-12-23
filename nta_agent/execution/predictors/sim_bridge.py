@@ -46,6 +46,7 @@ class SimBridge:
         self.server_js = str(server_js)
         self.env = env
         self.timeout = timeout
+        self.before_forecast = None     # called before each forecast (the march router)
         self.failure_log = failure_log  # jsonl of failed calls + their input (diagnosis)
         self._proc: subprocess.Popen | None = None
         self._q: queue.Queue[str] = queue.Queue()
@@ -179,6 +180,11 @@ class SimBridge:
         (marked ``cached``). The key is the WHOLE input: any change of hp, level, equip,
         origin, target, order, guardians or buffs runs a new battle (live 2026-12-23: 232
         of 238 forecasts of a sweep had exactly the input of the sweep before)."""
+        if self.before_forecast is not None:
+            try:
+                self.before_forecast()
+            except Exception:      # an errand on the side must not cost the forecast
+                pass
         try:
             key = hashlib.sha1(json.dumps(forecast_input, sort_keys=True).encode()).hexdigest()
         except (TypeError, ValueError):

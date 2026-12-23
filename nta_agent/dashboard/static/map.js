@@ -1,5 +1,7 @@
 // The territory map's canvas: view (pan/zoom), drawing and hit-testing. It knows nothing about
 // the server; TerritoryPanel hands it `data` (setData) and `view` (what to show).
+// white: the one colour far from the land, the borders and the outlines (also for colour-blind eyes)
+const MARCH = "#ffffff";
 export const MW = 600, ML = 30, MT = 18, R6 = 6;
 const RES_ICON = { 3: "🌾", 4: "🪵", 5: "🪨" };
 const STEPS = [1, 2, 5, 10, 20, 25, 50, 100];
@@ -137,10 +139,10 @@ export class TerrMap {
   if (r) { const a = this.sx(r.xy[0]) - 2, b = this.sy(r.xy[1]) - 2, w = s + 4, q = Math.max(4, s * .35); c.strokeStyle = "#fff"; c.lineWidth = 2.5; c.beginPath();
    [[a, b, 1, 1], [a + w, b, -1, 1], [a, b + w, 1, -1], [a + w, b + w, -1, -1]].forEach((p) => { c.moveTo(p[0], p[1] + p[3] * q); c.lineTo(p[0], p[1]); c.lineTo(p[0] + p[2] * q, p[1]); }); c.stroke(); }
   this.d.marches.forEach((m) => {
-   const P = m.path.map((p) => this.mid(p)); c.strokeStyle = "#58a6ff"; c.lineWidth = 2; c.setLineDash([6, 4]); c.beginPath(); P.forEach((p, i) => c[i ? "lineTo" : "moveTo"](p[0], p[1])); c.stroke(); c.setLineDash([]);
+   const P = m.path.map((p) => this.mid(p)); c.beginPath(); P.forEach((p, i) => c[i ? "lineTo" : "moveTo"](p[0], p[1])); c.strokeStyle = "rgba(11,19,32,0.75)"; c.lineWidth = 5; c.stroke(); c.strokeStyle = MARCH; c.lineWidth = 2; c.setLineDash([8, 4]); c.stroke(); c.setLineDash([]);
    P.slice(1, -1).forEach((p, n) => { const hub = this.forts.has(K(m.path[n + 1][0], m.path[n + 1][1])), r = Math.max(4, s * (hub ? .72 : .3)); c.fillStyle = "#0b1320"; c.beginPath(); c.moveTo(p[0], p[1] - r); c.lineTo(p[0] + r, p[1]); c.lineTo(p[0], p[1] + r); c.lineTo(p[0] - r, p[1]); c.closePath(); if (!hub) c.fill(); c.stroke(); });
    const f = progress(m, this.v.now()), u = P[0], w = P[1], x = u[0] + (w[0] - u[0]) * f, y = u[1] + (w[1] - u[1]) * f; this.tips[m.uid] = [x, y];
-   c.save(); c.translate(x, y); c.rotate(Math.atan2(w[1] - u[1], w[0] - u[0])); c.fillStyle = "#58a6ff"; c.strokeStyle = "#0b1320"; c.lineWidth = 1.5; c.beginPath(); c.moveTo(8, 0); c.lineTo(-5, -6); c.lineTo(-5, 6); c.closePath(); c.fill(); c.stroke(); c.restore(); });
+   c.save(); c.translate(x, y); c.rotate(Math.atan2(w[1] - u[1], w[0] - u[0])); c.fillStyle = MARCH; c.strokeStyle = "#0b1320"; c.lineWidth = 1.5; c.beginPath(); c.moveTo(8, 0); c.lineTo(-5, -6); c.lineTo(-5, 6); c.closePath(); c.fill(); c.stroke(); c.restore(); });
  }
  // name labels beside their cell, moved around until they cover neither a mark nor each other
  names(c, s) {

@@ -15,25 +15,26 @@ There is NO speed zone around a fort: a fort only speeds a move that starts AND 
 a city/fort cell (the old bridge treated 6 cells around every fort as a zone: 618 of its
 716 stops that match gained nothing).
 
-A route has at most three meaningful stops (user 2026-12-20): an ENTRY into the main
-city's zone near the start, a HUB (main city / fort) when the x3 pays, and an EXIT from
-the zone near the target. Entry and exit are cells ON THE EDGE of the zone (ring 6), and
-only when the start / target lies outside it: an army stops in the city, at a fort or on
-the edge, never halfway (user 2026-12-21: armies were seen parked between the city and
-the edge — the formula rewards hopping inside the zone, but it is not a real tactic). Each stop costs one agent
-tick (the time to notice the arrival and send the next leg).
+An army may stop only in the main city, at a fort, or ON THE EDGE of the main city's zone
+(ring 6), never halfway (user 2026-12-21: armies were seen parked between the city and the
+edge — the formula rewards hopping inside the zone, but it is not a real tactic). The number
+of stops is not limited (user 2026-12-23; the old limit of three also ruled out
+edge -> city -> fort, live: Đội 5 walked 15 cells home at plain speed). Each stop costs the
+time to notice the arrival and send the next leg.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
+from heapq import heappop, heappush
 
 MAP_WIDTH = 600
 RING_MUL = {1: 4.0, 2: 3.5, 3: 3.0, 4: 2.5, 5: 2.0, 6: 1.5}   # MAIN_CITY_MARCH_SPEED
 RING = max(RING_MUL)
 CITY_MUL = 3.0                                                # UP_MARCH_SPEED_MUL
 DEFAULT_SPEED = 62        # march_speed of the current armies (live 2026-12-20)
-STOP_COST_S = 5.0         # median agent tick (live 2026-12-20: 5.2 s)
-NEAR = 12                 # entry/exit candidates: the edge cells nearest the start/target
+STOP_COST_S = 18.0        # mean wait at a stop (807 stops in the live log, 2026-12-23)
+PUMP_EVERY_S = 3.0        # how often a busy agent looks for armies due at a stop
 
 
 def _xy(i: int) -> tuple[int, int]:
@@ -51,6 +52,10 @@ class Terrain:
     main: int
     forts: frozenset = frozenset()
     owned: frozenset = frozenset()
+
+    def __post_init__(self):          # hashable: the stop graph is remembered per terrain
+        object.__setattr__(self, "forts", frozenset(self.forts))
+        object.__setattr__(self, "owned", frozenset(self.owned))
 
     def points(self, i: int):
         return block(self.main) if self.main and i in block(self.main) else (i,)
@@ -83,60 +88,60 @@ class Terrain:
         return max(t / mul, 1.0) if mul > 0 else t
 
 
+@lru_cache(maxsize=8)
+def _stop_graph(terrain: Terrain, speed: int):
+    """(allowed stops, {stop: {other stop: seconds}}): every place an army may stop — the
+    main city, a fort, an owned cell on the edge of the zone — and the moves between them.
+    Kept per terrain: it changes only when the land, the forts or the city do."""
+    t = terrain
+    edge = sorted(c for c in t.owned if t.ring(c) == RING and not t.is_hub(c))
+    nodes = ([t.main] if t.main else []) + sorted(t.forts) + edge
+    return nodes, {a: {b: t.leg_s(a, b, move=True, speed=speed) for b in nodes if b != a}
+                   for a in nodes}
+
+
 def plan(start: int, dest: int, terrain: Terrain, *, attack: bool,
          speed: int = DEFAULT_SPEED, stop_s: float = STOP_COST_S) -> tuple[list[int], float]:
     """(stops, seconds): the fastest route from ``start`` to ``dest``. ``stops`` are the
     cells to stop at on the way (empty = go straight); the last leg is an attack when
-    ``attack`` (no city-to-city x3 on it), else a move."""
+    ``attack`` (no city-to-city x3 on it), else a move.
+
+    Shortest path over the allowed stops, as many as pay for themselves (user 2026-12-23:
+    limit WHERE an army may stop, not how many times). Ties go to fewer stops."""
     if start == dest:
         return [], 0.0
     t = terrain
-    hubs = [h for h in ([t.main] if t.main else []) + sorted(t.forts) if h != start]
-    edge = [c for c in t.owned if t.ring(c) == RING and not t.is_hub(c)]
-
-    def nearest(cell):
-        if t.ring(cell) <= RING:        # already inside the zone: no entry / exit
-            return []
-        return sorted(edge, key=lambda c: (t.dist(c, cell), c))[:NEAR]
-
-    entries = [c for c in nearest(start) if c not in (start, dest)] + hubs
-    exits = [c for c in nearest(dest) if c not in (start, dest)] + hubs
-
-    def leg(a, b, last=False):
-        return t.leg_s(a, b, move=not (last and attack), speed=speed)
-
-    best = (leg(start, dest, last=True), [])
-    # 1 stop: entry, hub or exit (from inside the zone there is no entry, but the
-    # exit alone still pays — live 2026-12-22: city -> (303,578) went straight)
-    first = {e: leg(start, e) + stop_s for e in entries if e != dest}
-    for e, te in first.items():
-        best = min(best, (te + leg(e, dest, last=True), [e]))
-    for x in exits:
-        if x not in first and x not in (start, dest):
-            best = min(best, (leg(start, x) + stop_s + leg(x, dest, last=True), [x]))
-    # 2 stops: entry -> hub, or entry -> exit
-    second: dict = {}
-    for e, te in first.items():
-        for x in exits:
-            if x in (e, dest):
-                continue
-            tt = te + leg(e, x) + stop_s
-            if tt < second.get(x, (float("inf"),))[0]:
-                second[x] = (tt, [e, x])
-    for x, (tx, path) in second.items():
-        best = min(best, (tx + leg(x, dest, last=True), path))
-    # 3 stops: entry -> hub -> exit
-    for h, (th, path) in second.items():
-        if not t.is_hub(h) or len(path) != 2:
+    nodes, legs = _stop_graph(t, speed)
+    best = (t.leg_s(start, dest, move=not attack, speed=speed), 0, None)
+    reach = {start: (0.0, 0)}
+    came: dict[int, int] = {}
+    heap = [(0.0, 0, start)]
+    done = set()
+    while heap:
+        secs, n, a = heappop(heap)
+        if a in done:
             continue
-        for x in exits:
-            if x in path or x == dest or t.is_hub(x):
+        if secs >= best[0]:
+            break
+        done.add(a)
+        if a != start:
+            total = (secs + t.leg_s(a, dest, move=not attack, speed=speed), n, a)
+            if total[:2] < best[:2]:
+                best = total
+        out = legs.get(a)
+        for c in nodes:
+            if c in done or c == dest:
                 continue
-            tt = th + leg(h, x) + stop_s + leg(x, dest, last=True)
-            if tt < best[0]:
-                best = (tt, path + [x])
-    secs, stops = best
-    return stops, secs
+            leg = out[c] if out is not None else t.leg_s(a, c, move=True, speed=speed)
+            new = (secs + leg + stop_s, n + 1)
+            if new < reach.get(c, (float("inf"), 0)):
+                reach[c], came[c] = new, a
+                heappush(heap, (*new, c))
+    stops, cell = [], best[2]
+    while cell is not None and cell != start:
+        stops.append(cell)
+        cell = came[cell]
+    return stops[::-1], best[0]
 
 
 @dataclass
@@ -147,6 +152,7 @@ class Route:
     attack: bool
     same_speed: bool
     started: float
+    due: float = 0.0      # when the current leg ends (server's time); 0 = unknown
 
 
 class Router:
@@ -168,6 +174,9 @@ class Router:
         self.measure = True       # log predicted vs the server's march time per leg
         self._clock = clock or _time.time
         self.routes: list[Route] = []
+        self.paused = lambda: False      # the runner: no orders while the player pauses
+        self._working = False            # inside send/tick: pump must not cut in
+        self._looked = 0.0
 
     # ---- queries ---------------------------------------------------------- #
     def busy_uids(self) -> set:
@@ -231,6 +240,13 @@ class Router:
         return int(stops[-1]) if stops else start
 
     def send(self, actions, armies, dest: int, *, attack: bool, same_speed: bool = False):
+        was, self._working = self._working, True
+        try:
+            return self._send(actions, armies, dest, attack=attack, same_speed=same_speed)
+        finally:
+            self._working = was
+
+    def _send(self, actions, armies, dest: int, *, attack: bool, same_speed: bool):
         """Route ``armies`` to ``dest``. Armies standing on different cells are routed
         separately (each group from its own cell). Returns the first reply."""
         dest = int(dest)
@@ -251,6 +267,7 @@ class Router:
         reply = None
         for start, grp in groups.items():
             stops = []
+            self._due = 0.0
             if terrain is not None and terrain.main:
                 speed = min(int(a.get("march_speed", 0) or 0) or DEFAULT_SPEED for a in grp)
                 try:
@@ -272,7 +289,7 @@ class Router:
             reply = reply if reply is not None else r
             if stops:
                 self.routes.append(Route([str(a["uid"]) for a in grp], list(stops), dest,
-                                         attack, same_speed, self._clock()))
+                                         attack, same_speed, self._clock(), self._due))
                 self._emit("route", {"from": start, "dest": dest, "attack": attack,
                                      "stops_xy": [list(_xy(s)) for s in stops],
                                      "dest_xy": list(_xy(dest)),
@@ -285,6 +302,7 @@ class Router:
             reply = actions.occupy_cell(cell, moves, same_speed=same_speed, direct=True)
         else:
             reply = actions.move_cell_army(moves, cell, same_speed=same_speed, direct=True)
+        self._due = 0.0
         self._measure(actions, grp, moves[0]["index"], int(cell), move=not (final and attack))
         return reply
 
@@ -304,18 +322,41 @@ class Router:
                and int(m.get("targetIndex", -1)) == cell]
         if not got:
             return
+        left = max(int(m.get("surplusTime", 0) or 0) for m in got) / 1000.0
+        self._due = self._clock() + left
         speed = min(int(a.get("march_speed", 0) or a.get("marchSpeed", 0) or 0)
                     or DEFAULT_SPEED for a in grp)
         self._emit("route_leg", {
             "from_xy": list(_xy(start)), "to_xy": list(_xy(cell)), "move": move,
             "dist": terrain.dist(start, cell), "mul": terrain.multiplier(start, cell, move=move),
             "speed": speed, "predicted_s": round(terrain.leg_s(start, cell, move=move, speed=speed), 1),
-            "game_s": round(max(int(m.get("surplusTime", 0) or 0) for m in got) / 1000.0, 1)})
+            "game_s": round(left, 1)})
 
     # ---- continuing --------------------------------------------------------- #
+    def pump(self, actions) -> None:
+        """Called between the steps of long work (battle forecasts, reading cells): send
+        the next leg of armies whose leg is over instead of leaving them standing until the
+        work ends (live 2026-12-23: 22 s median wait then, 3 s when the agent was idle).
+        Asks the server nothing until a leg is due. Only touches armies on a route, which
+        every rule already treats as busy."""
+        now = self._clock()
+        if self._working or now - self._looked < PUMP_EVERY_S:
+            return
+        if not any(r.due <= now for r in self.routes) or self.paused():
+            return
+        self.tick(actions)
+
     def tick(self, actions, armies=None) -> None:
         if not self.routes:
             return
+        self._looked = self._clock()
+        was, self._working = self._working, True
+        try:
+            self._tick(actions, armies)
+        finally:
+            self._working = was
+
+    def _tick(self, actions, armies) -> None:
         if armies is None:
             try:
                 armies = actions.get_player_armys(raw=True)
@@ -357,6 +398,7 @@ class Router:
                                                 "final": not r.stops, "attack": r.attack})
                 continue              # dropped: the rules re-plan from where they stand
             if r.stops:
+                r.due = self._due
                 keep.append(r)
         self.routes = keep
 

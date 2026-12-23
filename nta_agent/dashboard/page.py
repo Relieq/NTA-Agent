@@ -10,6 +10,7 @@ INDEX_HTML = """<!doctype html>
 try{ var t=localStorage.getItem("nta.theme"); }catch(e){}
 if(t ? t==="dark" : matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.classList.add("dark");
 </script>
+<link rel="stylesheet" href="/static/fonts.css">
 <link rel="stylesheet" href="/static/app.css">
 </head><body>
 <div id="app"></div>

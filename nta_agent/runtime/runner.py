@@ -223,6 +223,10 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     from nta_agent.execution.routing import Router
     router = Router(_route_terrain, on_event=on_event)
     agent.actions.router = router   # every move/occupy takes the fastest route
+    router.paused = lambda: read_mode(cfg.control_path) == "pause"
+    # choosing a cell can take minutes of forecasts: armies due at a stop go on meanwhile
+    from nta_agent.execution.predictors.sim_bridge import get_bridge
+    get_bridge().before_forecast = lambda: router.pump(agent.actions)
 
     def _ally_cells():
         # ally land an army may stand on (the client's move button works on `isOneAlliance` cells)
