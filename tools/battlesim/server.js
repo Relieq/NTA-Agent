@@ -25,8 +25,8 @@ function handle(msg) {
     return { id, result: summarize(p.record, req, { playerUid: p.playerUid }) };
   }
   if (method === "counterfactual") {
-    bootstrap((params || {}).playerUid || "1000000000");   // ensure engine + assets loaded
-    return { id, result: counterfactual(params || {}) };
+    const req = bootstrap((params || {}).playerUid || "1000000000");
+    return { id, result: counterfactual(params || {}, req) };
   }
   return { id, error: { message: "unknown method: " + method } };
 }

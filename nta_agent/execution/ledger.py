@@ -43,7 +43,13 @@ class FailureLedger:
             rows = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return []
-        return [FailureEvent.from_dict(r) for r in rows if isinstance(r, dict)]
+        events = [FailureEvent.from_dict(r) for r in rows if isinstance(r, dict)]
+        for e in events:
+            # worked out without equipment, heroes and policies before 2026-12-24 ("best
+            # order loses 28" for a battle that lost 1): wrong, so never shown to the brain
+            if "real_dead" not in (e.context.get("counterfactual") or {"real_dead": 0}):
+                del e.context["counterfactual"]
+        return events
 
     def _save(self) -> None:
         try:

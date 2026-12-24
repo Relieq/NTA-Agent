@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from nta_agent.execution.predictors.sim_bridge import SimUnavailable
 
-_ORDERS = ["tank_first", "dps_first", "auto"]
+_ORDERS = ["auto", "tank_first", "dps_first"]    # "auto" = the order really fought in
 
 
 def summarize_record(bridge, record) -> dict | None:
@@ -32,14 +32,23 @@ def detect_aoe(hits) -> bool:
     return any(len(targets) > 1 for targets in seen.values())
 
 
-def best_counterfactual_order(bridge, record) -> dict | None:
-    """Which army order loses the fewest troops. {"best_order","self_dead"} or None."""
+def best_counterfactual_order(bridge, record, real_dead: int) -> dict | None:
+    """Which army order loses the fewest troops: ``{"best_order", "self_dead", "real_dead"}``.
+
+    "auto" (the order really fought in) wins ties: another order is named only when it
+    would have saved somebody. None when the sim is unavailable or when "auto" does not
+    lose exactly ``real_dead`` troops, i.e. the sim does not reproduce this battle."""
     try:
         out = bridge.counterfactual(record, _ORDERS)
     except SimUnavailable:
         return None
     by = (out or {}).get("by_order") or {}
-    if not by:
+    if int((by.get("auto") or {}).get("self_dead", -1)) != int(real_dead):
         return None
-    best_order, best = min(by.items(), key=lambda kv: kv[1].get("self_dead", 10 ** 9))
-    return {"best_order": best_order, "self_dead": int(best.get("self_dead", 0))}
+    best_order, best = "auto", int(real_dead)
+    for order in _ORDERS[1:]:
+        r = by.get(order) or {}
+        dead = int(r.get("self_dead", -1))
+        if r.get("is_win") and 0 <= dead < best:
+            best_order, best = order, dead
+    return {"best_order": best_order, "self_dead": best, "real_dead": int(real_dead)}

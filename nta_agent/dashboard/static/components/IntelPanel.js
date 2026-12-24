@@ -28,7 +28,7 @@ export default {
   const fix=(x)=>!x ? "" : x.advice || (x.lever_edits ? "Đổi cấu hình: "+JSON.stringify(x.lever_edits) : "");
   const why=(e)=>{ const c=e.context||{}, o=c.counterfactual;
    return [c.self_dead ? "Mất "+c.self_dead+" lính"+(c.cell!=null ? " tại "+cell(c.cell) : "") : c.cell!=null ? "Ô "+cell(c.cell) : "", c.resource ? "Thiếu "+resName(c.resource) : "", c.aoe ? "quái có chiêu diện rộng" : "",
-    c.rule ? "khi "+(RULE[c.rule]||"chạy "+c.rule) : "", o ? "thứ tự tốt nhất tính được: "+(ORDER[o.best_order]||o.best_order)+", mất "+o.self_dead+" lính" : ""].filter(Boolean).join(", "); };
+    c.rule ? "khi "+(RULE[c.rule]||"chạy "+c.rule) : "", !o ? "" : o.best_order==="auto" ? "đổi thứ tự đội cũng không cứu được lính nào" : "thứ tự tốt hơn: "+(ORDER[o.best_order]||o.best_order)+", chỉ mất "+o.self_dead+" lính"].filter(Boolean).join(", "); };
   return { r, th, recs, warns, fill, spares, hid, act, shown, about, fix, why, fails, KIND, DIR, clock, num };
  },
  template:`<div class="col big"><div class="col" style="gap:6px"><h1>Cố vấn</h1><p class="mu lead">{{ th.count||0 }} mối đe dọa, {{ recs.length }} khuyến nghị đang hiện.</p></div>

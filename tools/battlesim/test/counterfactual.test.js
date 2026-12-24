@@ -6,7 +6,7 @@ const path = require("node:path");
 const { loadEngine } = require("../bundle");
 const { installAssets } = require("../assets");
 const { summarize } = require("../record-summary");
-const { counterfactual } = require("../counterfactual-core");
+const { counterfactual, partition } = require("../counterfactual-core");
 
 function load(name) {
   const raw = JSON.parse(
@@ -26,8 +26,9 @@ function boot() {
 const ORDERS = ["tank_first", "dps_first", "auto"];
 
 test("counterfactual returns a loss per order", (t) => {
-  if (!boot()) { t.skip("engine not available"); return; }
-  const out = counterfactual({ record: load("battle_1tile.json"), orders: ORDERS, playerUid: "1000000000" });
+  const req = boot();
+  if (!req) { t.skip("engine not available"); return; }
+  const out = counterfactual({ record: load("battle_1tile.json"), orders: ORDERS }, req);
   for (const o of ORDERS) {
     assert.ok(o in out.by_order, `has ${o}`);
     assert.strictEqual(typeof out.by_order[o].self_dead, "number");
@@ -36,19 +37,37 @@ test("counterfactual returns a loss per order", (t) => {
 });
 
 test("counterfactual is deterministic", (t) => {
-  if (!boot()) { t.skip("engine not available"); return; }
+  const req = boot();
+  if (!req) { t.skip("engine not available"); return; }
   const rec = load("battle_lossy.json");
-  const a = counterfactual({ record: rec, orders: ORDERS, playerUid: "1000000000" });
-  const b = counterfactual({ record: rec, orders: ORDERS, playerUid: "1000000000" });
+  const a = counterfactual({ record: rec, orders: ORDERS }, req);
+  const b = counterfactual({ record: rec, orders: ORDERS }, req);
   assert.deepStrictEqual(a, b);
 });
 
-test("oracle: the 'auto' order reproduces the record's real self_dead", (t) => {
+test("oracle: the 'auto' order reproduces every record's real losses", (t) => {
   const req = boot();
   if (!req) { t.skip("engine not available"); return; }
-  const rec = load("battle_1tile.json");
-  const real = summarize(rec, req, {}).summary.self_dead;
-  const cf = counterfactual({ record: rec, orders: ["auto"], playerUid: "1000000000" });
-  assert.strictEqual(cf.by_order.auto.self_dead, real,
-    "auto counterfactual must match the record's actual losses (fidelity anchor)");
+  for (const name of ["battle_1tile.json", "battle_lossy.json", "battle_reinforce.json"]) {
+    const rec = load(name);
+    const cf = counterfactual({ record: rec, orders: ["auto"] }, req);
+    assert.strictEqual(cf.by_order.auto.self_dead, summarize(rec, req, {}).summary.self_dead, name);
+  }
+});
+
+test("our armies keep their equipment, heroes and buffs in any order", (t) => {
+  const req = boot();
+  if (!req) { t.skip("engine not available"); return; }
+  const rec = load("battle_reinforce.json");
+  const real = rec.frames.flatMap((f) => (f.armys || []).concat(f.army ? [f.army] : []));
+  const { ours } = partition(rec, req);
+  assert.ok(ours.length >= 2);
+  for (const o of ours) {
+    const src = real.find((a) => a.uid === o.army.uid);
+    o.army.pawns.forEach((p, i) => {
+      assert.deepStrictEqual(p.equip, src.pawns[i].equip);
+      assert.deepStrictEqual(p.portrayal, src.pawns[i].portrayal);
+    });
+    assert.ok(o.fighters.every((x) => !x.buffs.some((b) => b.type === 1001)));
+  }
 });

@@ -1,72 +1,17 @@
 "use strict";
 // Counterfactual: "would a different army order have lost fewer troops?"
-// Rebuild a forecast input from a real battle record (our armies + the enemy),
-// then run the proven forecast() with our armies reordered per candidate order.
-// The record fully self-describes: init.armys carries BOTH our armies (owner set,
-// camp 2) and the enemy army (camp 1); init.fighters only carries turn order.
+// Replays the real record with ONLY the order of our armies changed. Everything else —
+// equipment, heroes, policy buffs, entry points, seed, arrival frames, the enemy — is the
+// record's own. (It used to rebuild a forecast from uid/id/lv/hp alone: a battle that lost
+// 1 pawn was "best" at 28, live 2026-12-23.)
 //
-// Fidelity anchor: the "auto" order (record's original ordering) reproduces the
-// record's actual losses — asserted by the oracle test.
+// Fidelity anchor: "auto" (the record's order) reproduces the record's real losses; the
+// caller compares the two and trusts nothing when they differ.
 
-const { forecast } = require("./forecast");
+const { runWithReinforce } = require("./reinforce");
+const { recordToFrames } = require("./record-replay");
 
-
-// hp comes as a protobuf map {0:cur} or {0:cur,1:max}, or already an array.
-function normHp(hp) {
-  if (Array.isArray(hp)) return [hp[0] || 0, hp[1] || hp[0] || 0];
-  if (hp && typeof hp === "object") {
-    const cur = hp[0] || 0;
-    return [cur, hp[1] || cur];
-  }
-  return [0, 0];
-}
-
-function normPawn(p) {
-  return {
-    uid: String(p.uid),
-    id: p.id,
-    lv: p.lv || 1,
-    hp: normHp(p.hp),
-    point: p.point ? { x: p.point.x || 0, y: p.point.y || 0 } : undefined,
-  };
-}
-
-// Split a record into {ours:[army...], enemy:{pawns...}} using fighter camps.
-function partition(record) {
-  const frames = record.frames || [];
-  const init = frames.find((f) => !f.type) || {};
-  const waves = frames.filter((f) => f.type === 1);
-
-  const campByUid = {};
-  for (const f of (init.fighters || [])) campByUid[String(f.uid)] = f.camp;
-  for (const w of waves)
-    for (const f of (w.fighters || [])) campByUid[String(f.uid)] = f.camp;
-
-  const armyCamp = (army) => {
-    const camps = (army.pawns || []).map((p) => campByUid[String(p.uid)]).filter((c) => c != null);
-    // majority camp; default enemy(1) if unknown so we never mislabel ours as enemy
-    const ours = camps.filter((c) => c === 2).length;
-    return ours * 2 >= camps.length && ours > 0 ? 2 : 1;
-  };
-
-  const ours = [];
-  let enemyPawns = [];
-  for (const army of (init.armys || [])) {
-    if (armyCamp(army) === 2) {
-      ours.push({ uid: String(army.uid), name: army.name || "", index: army.index,
-                  pawns: (army.pawns || []).map(normPawn) });
-    } else {
-      enemyPawns = enemyPawns.concat((army.pawns || []).map(normPawn));
-    }
-  }
-  // reinforcement waves are our armies too (they arrive after the lead)
-  for (const w of waves) {
-    const a = w.army || {};
-    ours.push({ uid: String(a.uid), name: a.name || "", index: a.index,
-                pawns: (a.pawns || []).map(normPawn) });
-  }
-  return { ours, enemyPawns, index: record.index, hp: init.hp || [0, 0] };
-}
+const S_RECORD_HP = 1001; // engine BuffType: max hp with the camp's strategies applied
 
 function avgHp(army) {
   const pawns = army.pawns || [];
@@ -74,7 +19,7 @@ function avgHp(army) {
   return pawns.reduce((s, p) => s + (p.hp[1] || p.hp[0] || 0), 0) / pawns.length;
 }
 
-// Reorder our armies so the LEAD (armies[0], fights frame 0 alone) matches the order.
+// Reorder our armies so the LEAD (fights frame 0 alone) matches the order.
 function ordered(ours, order) {
   const a = ours.slice();
   if (order === "tank_first") a.sort((x, y) => avgHp(y) - avgHp(x));   // beefiest leads
@@ -83,44 +28,86 @@ function ordered(ours, order) {
   return a;
 }
 
-function toInput(part, armies, playerUid) {
+// An army that joined a running battle is recorded AFTER the strategies raised its hp
+// (Fighter.updateStrategyEffect), the lead army before. Undo it, so that every army can
+// take any place in the order and the engine applies the strategies itself.
+function joining(f, army, fighters, req) {
+  const AreaObj = req("AreaObj").default;
+  const byUid = {};
+  const clean = fighters.map((x) => {
+    byUid[String(x.uid)] = x;
+    return { uid: x.uid, camp: x.camp,
+             buffs: (x.buffs || []).filter((b) => b.type !== S_RECORD_HP) };
+  });
+  const plain = new AreaObj().init({
+    index: f.target, owner: "", hp: [0, 0], cityId: 0,
+    armys: [{ ...army, pawns: army.pawns.map((p) => ({ ...p, buffs: [] })) }],
+  });
+  const pawns = army.pawns.map((p) => {
+    const hp = p.hp || {};
+    const cur = hp[0] || 0;
+    const pawn = plain.getPawn(p.uid);
+    if (!pawn) return { ...p, hp: [cur, hp[1] || cur] };
+    pawn.addBuffs(clean.find((x) => x.uid === p.uid).buffs);
+    const max = pawn.getMaxHp();
+    const rec = ((byUid[String(p.uid)] || {}).buffs || []).find((b) => b.type === S_RECORD_HP);
+    return { ...p, hp: [Math.min(max, Math.max(1, cur - (rec ? Math.max(0, rec.value - max) : 0))), max] };
+  });
+  return { army: { ...army, pawns }, fighters: clean, pawns };
+}
+
+// {ours: [{army, fighters, pawns}] in the record's order, f: the record's frames}
+function partition(record, req) {
+  const f = recordToFrames(JSON.parse(JSON.stringify(record)));
+  const mine = new Set(f.fighters.filter((x) => x.camp === 2).map((x) => String(x.uid)));
+  const isOurs = (a) => (a.pawns || []).some((p) => mine.has(String(p.uid)));
+  const take = (army, fighters) => {
+    const own = new Set(army.pawns.map((p) => String(p.uid)));
+    return joining(f, army, fighters.filter((x) => own.has(String(x.uid))), req);
+  };
   return {
-    playerUid: String(playerUid || "1000000000"),
-    targetCellIndex: part.index,
-    landId: 0,
-    selfToCellDistance: 1,
-    areaSize: null,
-    // co-located 1-tile: all arrive together, so order = the armies-array order
-    armies: armies.map((a) => ({ uid: a.uid, name: a.name, index: a.index,
-                                 marchTime: 0, pawns: a.pawns })),
-    enemyArmyConf: {
-      index: part.index,
-      hp: part.hp,
-      armys: [{ index: part.index, uid: "cf_enemy", state: 0, name: "", owner: "",
-                pawns: part.enemyPawns }],
-    },
+    f,
+    enemy: f.armys.filter((a) => !isOurs(a)),
+    ours: f.armys.filter(isOurs).map((a) => take(a, f.fighters))
+      .concat(f.waves.map((w) => take(w.army, w.fighters))),
   };
 }
 
-function counterfactual(params) {
-  const { record, orders, playerUid } = params || {};
-  const part = partition(record || {});
+function fight(part, armies, req) {
+  const { f, enemy } = part;
+  let acc = 0;
+  const seat = (x) => ({ ...x, attackIndex: ++acc, enterIndex: acc });
+  const cl = (o) => JSON.parse(JSON.stringify(o)); // the engine writes into what it is given
+  // as many armies at frame 0 as the record had, the others on its arrival frames
+  const n = armies.length - f.waves.length;
+  const lead = armies.slice(0, n);
+  const fighters = lead.flatMap((a) => a.fighters.map(seat))
+    .concat(f.fighters.filter((x) => x.camp !== 2).map(seat));
+  const waves = armies.slice(n).map((a, i) => ({
+    currentFrameIndex: f.waves[i].currentFrameIndex, army: cl(a.army),
+    fighters: a.fighters.map(seat),
+  }));
+  return runWithReinforce({
+    ...f, armys: cl(lead.map((a) => a.army).concat(enemy)), fighters: cl(fighters), waves: cl(waves),
+  }, req);
+}
+
+function counterfactual(params, req) {
+  const { record, orders } = params || {};
+  const part = partition(record || {}, req);
   const out = { by_order: {} };
-  for (const order of (orders || ["tank_first", "dps_first", "auto"])) {
-    const input = toInput(part, ordered(part.ours, order), playerUid);
+  for (const order of (orders || ["auto", "tank_first", "dps_first"])) {
     let r;
     try {
-      r = forecast(input);
+      r = fight(part, ordered(part.ours, order), req);
     } catch (e) {
       out.by_order[order] = { loss: 100, self_dead: -1, error: String(e && e.message || e) };
       continue;
     }
-    const s = (r.survivors && r.survivors.self) || { alive: 0, total: 0 };
-    out.by_order[order] = {
-      loss: r.lossPercent != null ? r.lossPercent : 100,
-      self_dead: Math.max(0, (s.total || 0) - (s.alive || 0)),
-      is_win: !!r.isWin,
-    };
+    const s = r.survivors && r.survivors.self;
+    out.by_order[order] = s
+      ? { loss: r.lossPercent, self_dead: Math.max(0, s.total - s.alive), is_win: !!r.isWin }
+      : { loss: 100, self_dead: -1, error: "no result" };
   }
   return out;
 }

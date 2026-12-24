@@ -43,7 +43,7 @@ class Bridge:
         return {"summary": {"self_dead": 1}, "hits": [], "enemy_ids": [4116], "self_ids": [3305]}
 
     def counterfactual(self, record, orders):
-        return {"by_order": {"tank_first": {"self_dead": 0}, "auto": {"self_dead": 1}}}
+        return {"by_order": {"tank_first": {"self_dead": 0, "is_win": True}, "auto": {"self_dead": 1}}}
 
 
 def _rec(uid, end, dead=0, index=79000):
