@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -68,6 +69,34 @@ class Emulator:
     def quit(self) -> None:
         self._ld("quit", "--index", str(self.index))
 
+    def vm_running(self) -> bool:
+        """Is Android itself running? The LDPlayer window can outlive it. ``list2`` ends with
+        ...,player pid,vm pid,width,height,dpi and the vm pid is -1 once the machine is off.
+        True when that cannot be read."""
+        try:
+            for line in self._ld("list2").splitlines():
+                f = line.strip().split(",")
+                if f[0] == str(self.index) and len(f) >= 7:
+                    return f[6].strip() != "-1"
+        except Exception:
+            pass
+        return True
+
+    def power_off(self, dm=None, timeout: float = 30.0) -> None:
+        """Let Android shut itself down, then close the window. ``quit`` alone cuts the
+        machine's power (VBox log 2026-12-24: RUNNING -> POWERING_OFF at once), nothing gets
+        written back and LDPlayer asks for a repair later. ``quit`` is still what closes the
+        window, and the fallback when Android does not answer or takes too long."""
+        if dm is not None:
+            try:
+                dm.shell("sync; svc power shutdown", timeout=15)
+                end = self._clock() + timeout
+                while self._clock() < end and self.vm_running():
+                    self._sleep(1.0)
+            except Exception:
+                pass
+        self.quit()
+
     def wait_ready(self, dm, timeout: float | None = None) -> bool:
         """adb lists the device AND the system finished booting — several polls in a row.
         Right after boot the rooted LDPlayer restarts adbd once and adb goes 'offline' for
@@ -95,22 +124,48 @@ class EmulatorPower:
     def __init__(self, emulator: Emulator):
         self.emu = emulator
         self._started = False
+        self._closing: threading.Thread | None = None
+
+    def _settle(self) -> None:
+        """A shutdown of ours still going on: let it end before touching the emulator."""
+        t, self._closing = self._closing, None
+        if t is not None:
+            t.join()
+
+    def _only_a_window(self) -> bool:
+        """The window is there but Android stays off (the agent was stopped half-way through
+        a shutdown): it would never become ready."""
+        for _ in range(5):
+            if self.emu.vm_running():
+                return False
+            self.emu._sleep(2.0)
+        return True
 
     def ensure_up(self, dm) -> bool:
         """True when WE started it (so ``shutdown`` will stop it), False when it was already
         up. Raises RuntimeError when it does not come up in time."""
+        self._settle()
+        if self._started:            # ours, kept up since the last refresh of this login
+            if self.emu.is_running() and self.emu.wait_ready(dm):
+                return True
+            self._started = False
         try:
             if dm.serial in dm.devices():
                 return False
         except Exception:
             pass
         started = False
-        if not self.emu.is_running():
+        running = self.emu.is_running()
+        if running and self._only_a_window():
+            self.emu.quit()
+            self.emu._sleep(3.0)
+            running = False
+        if not running:
             self.emu.launch()
             started = True
         self._started = started
         if not self.emu.wait_ready(dm):
-            self.shutdown()
+            self.shutdown(dm)
             raise RuntimeError("giả lập không sẵn sàng (adb chưa thấy thiết bị) — thôi")
         return started
 
@@ -132,13 +187,22 @@ class EmulatorPower:
             return bool(self.emu.wait_ready(dm))
         return bool(self.emu.wait_ready(dm, timeout=timeout))
 
-    def shutdown(self) -> None:
-        if self._started:
-            self._started = False
+    def shutdown(self, dm=None, background: bool = False) -> None:
+        """Close the emulator if WE started it. ``background``: the agent plays on meanwhile."""
+        if not self._started:
+            return
+        self._started = False
+
+        def close():
             try:
-                self.emu.quit()
+                self.emu.power_off(dm)
             except Exception:
                 pass
+        if not background:
+            close()
+            return
+        self._closing = threading.Thread(target=close, name="emulator-off")   # not a daemon:
+        self._closing.start()                  # an agent that ends now still closes it cleanly
 
 
 def default_power(adb_path: str, serial: str) -> EmulatorPower | None:

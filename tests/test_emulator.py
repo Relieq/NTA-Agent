@@ -12,15 +12,19 @@ class Console:
     def __init__(self, running=False):
         self.calls = []
         self.running = running
+        self.vm = running            # Android itself; the window can outlive it
 
     def __call__(self, args, timeout=60):
         self.calls.append(tuple(args))
         if args[0] == "isrunning":
             return "running" if self.running else "stop"
         if args[0] == "launch":
-            self.running = True
+            self.running = self.vm = True
+        if args[0] == "list2":
+            return f"0,LDPlayer,1,1,{int(self.running)},{9 if self.running else -1},{8 if self.vm else -1},1600,900,240\n"
         if args[0] == "quit":
-            self.running = False
+            self.calls.append(("vm at quit", self.vm))
+            self.running = self.vm = False
         return ""
 
 
@@ -37,6 +41,8 @@ class DM:
         return [self._serial] if self.console.running and self.polls > self.boot_after else []
 
     def shell(self, cmd, timeout=30):
+        if "svc power shutdown" in cmd:
+            self.console.vm = False
         return "1\n" if "boot_completed" in cmd else ""
 
 
@@ -74,7 +80,7 @@ def test_a_stopped_emulator_is_launched_waited_for_and_quit_afterwards():
     assert power.ensure_up(dm) is True
     assert ("launch", "--index", "0") in con.calls and dm.polls >= 3   # waited for adb to list it
     power.shutdown()
-    assert con.calls[-1] == ("quit", "--index", "0") and con.running is False
+    assert con.calls[-1] == ("vm at quit", True) and con.running is False
 
 
 def test_an_emulator_that_never_comes_up_is_given_up_and_quit():
@@ -83,7 +89,7 @@ def test_an_emulator_that_never_comes_up_is_given_up_and_quit():
     dm = DM(con, boot_after=10 ** 6)
     with pytest.raises(RuntimeError):
         power.ensure_up(dm)
-    assert con.calls[-1] == ("quit", "--index", "0")
+    assert ("quit", "--index", "0") in con.calls and con.running is False
 
 
 def test_the_refresher_brings_the_emulator_up_and_takes_it_down_again(tmp_path, monkeypatch):
@@ -98,8 +104,11 @@ def test_the_refresher_brings_the_emulator_up_and_takes_it_down_again(tmp_path, 
         seen["running_during"] = con.running
         return "FRESH" + "y" * 40
     monkeypatch.setattr(bootstrap, "read_account_token", read)
-    assert bootstrap.make_token_refresher(dm, tok, power=power)() is True
-    assert seen["running_during"] is True and con.running is False       # up only while needed
+    refresh = bootstrap.make_token_refresher(dm, tok, power=power)
+    assert refresh() is True
+    assert seen["running_during"] is True and con.running      # up until the login is over
+    refresh.release(background=False)
+    assert con.running is False
     assert tok.read_text().startswith("FRESH")
 
 
@@ -164,7 +173,9 @@ def test_an_offline_device_is_waited_for_and_does_not_use_up_the_tries(tmp_path,
         path.write_text("FRESH" + "y" * 40)
     monkeypatch.setattr(bootstrap, "read_account_token", read)
     monkeypatch.setattr(bootstrap, "refresh_token_via_app", oauth)
-    assert bootstrap.make_token_refresher(dm, tok, power=power)() is True
+    refresh = bootstrap.make_token_refresher(dm, tok, power=power)
+    assert refresh() is True
+    refresh.release(background=False)
     assert dm.reconnects >= 2 and calls["n"] == 3 and tok.read_text().startswith("FRESH")
     assert con.running is False
 
@@ -194,7 +205,9 @@ def test_an_emulator_closed_while_starting_is_launched_again_and_stopped_after(t
         path.write_text("FRESH" + "y" * 40)
     monkeypatch.setattr(bootstrap, "read_account_token", read)
     monkeypatch.setattr(bootstrap, "refresh_token_via_app", oauth)
-    assert bootstrap.make_token_refresher(dm, tok, power=power, before_oauth=before)() is True
+    refresh = bootstrap.make_token_refresher(dm, tok, power=power, before_oauth=before)
+    assert refresh() is True
+    refresh.release(background=False)
     assert ("launch", "--index", "0") in con.calls
     assert con.running is False          # we launched it, so we put it back
 
@@ -208,3 +221,72 @@ def test_a_running_emulator_offline_is_waited_for_only_briefly():
     dm = FlakyDM(con, blip=set(range(1, 10_000)))   # never comes back
     assert power.recover(dm, timeout=60) is False
     assert clock["t"] <= 63 and ("launch", "--index", "0") not in con.calls
+
+
+def _login(tmp_path, monkeypatch, con, accepted, oauth="NEW"):
+    """A whole session login: the server accepts only the tokens in ``accepted``."""
+    from nta_agent.io.api.client import ApiError
+    from nta_agent.io.api.session import TOKEN_INVALID, GameSession
+    tok = tmp_path / "t.txt"
+    tok.write_text("SPENT" + "x" * 40)
+    monkeypatch.setattr(bootstrap, "read_account_token", lambda d, *a, **k: "GAME" + "y" * 40)
+    monkeypatch.setattr(bootstrap, "refresh_token_via_app",
+                        lambda d, path, **k: path.write_text(oauth + "z" * 40))
+    s = GameSession(server=None, token_path=tok)
+    power = EmulatorPower(_emu(con))
+    s.token_refresher = bootstrap.make_token_refresher(DM(con), tok, power=power)
+
+    def try_login(token, *, timeout=15):
+        if tok.read_text()[:3] not in accepted:
+            raise ApiError(TOKEN_INVALID)
+        return {"ok": 1}
+    monkeypatch.setattr(s, "_try_login", try_login)
+    return s, power
+
+
+def test_one_login_boots_the_emulator_once_even_when_the_games_token_is_spent(tmp_path, monkeypatch):
+    # live 2026-12-24 07:38: closed 39 s into its boot, then started again 40 s later
+    con = Console()
+    s, power = _login(tmp_path, monkeypatch, con, {"NEW"})
+    assert s.login() == {"ok": 1}
+    power._settle()                                      # the clean shutdown runs behind the agent
+    assert [c[0] for c in con.calls].count("launch") == 1
+    assert [c for c in con.calls if c[0] == "vm at quit"] == [("vm at quit", False)]
+
+
+def test_a_login_that_fails_for_good_still_closes_the_emulator(tmp_path, monkeypatch):
+    from nta_agent.io.api.session import TokenChainBroken
+    con = Console()
+    s, power = _login(tmp_path, monkeypatch, con, set())
+    with pytest.raises(TokenChainBroken):
+        s.login()
+    power._settle()
+    assert con.running is False and [c[0] for c in con.calls].count("launch") == 1
+
+
+def test_the_players_own_emulator_stays_open_after_a_login(tmp_path, monkeypatch):
+    con = Console(running=True)
+    s, power = _login(tmp_path, monkeypatch, con, {"NEW"})
+    s.login()
+    power._settle()
+    assert con.running and not [c for c in con.calls if c[0] in ("launch", "quit")]
+
+
+def test_android_that_does_not_shut_down_is_cut_off_after_the_limit():
+    con, clock = Console(running=True), {"t": 0.0}
+    emu = Emulator("ldconsole.exe", runner=con, clock=lambda: clock["t"],
+                   sleep=lambda x: clock.update(t=clock["t"] + x))
+    dm = DM(con)
+    dm.shell = lambda cmd, timeout=30: ""                # accepts the command, stays on
+    emu.power_off(dm)
+    assert con.calls[-1] == ("vm at quit", True) and 30 <= clock["t"] <= 32
+
+
+def test_a_window_left_without_android_is_closed_and_started_again():
+    con = Console(running=True)
+    con.vm = False
+    dm = DM(con)
+    dm.devices = lambda: ["emulator-5554"] if con.vm else []
+    power = EmulatorPower(_emu(con))
+    assert power.ensure_up(dm) is True
+    assert [c[0] for c in con.calls if c[0] in ("quit", "launch")] == ["quit", "launch"]

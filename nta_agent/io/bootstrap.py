@@ -131,7 +131,10 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
     restart, no tap. Otherwise (or when that one was spent too) run the OAuth flow.
 
     ``power`` (an :class:`~nta_agent.io.emulator.EmulatorPower`) starts the emulator when it
-    is not running and stops it again afterwards; one the player already runs is left alone.
+    is not running; one the player already runs is left alone. It stays up between the tries
+    of one login and is closed by ``release()`` (the session calls it when the login is over):
+    closing it after each try booted it twice whenever the game's own token was spent, the
+    first time cut off while still loading (live 2026-12-23/24).
     ``before_oauth(dm)`` runs just before the OAuth flow (e.g. bring the app up to date)."""
     tried: set[str] = set()
 
@@ -170,54 +173,56 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
                 _say(f"emulator start failed: {e}")
                 return False
         try:
+            current = token_path.read_text().strip() if token_path.exists() else ""
+        except OSError:
+            current = ""
+        tried.add(current)
+        try:
+            game = read_account_token(dm)
+        except Exception as e:
+            game = ""
+            if _offline(e) and _back_online():
+                try:
+                    game = read_account_token(dm)
+                except Exception:
+                    game = ""
+        if game and len(game) >= 32 and game not in tried:
+            tried.add(game)
+            token_path.parent.mkdir(parents=True, exist_ok=True)
+            token_path.write_text(game)
+            return True
+        if before_oauth is not None:
             try:
-                current = token_path.read_text().strip() if token_path.exists() else ""
-            except OSError:
-                current = ""
-            tried.add(current)
-            try:
-                game = read_account_token(dm)
+                before_oauth(dm)
             except Exception as e:
-                game = ""
+                _say(f"app update before login failed (going on): {e}")
                 if _offline(e) and _back_online():
                     try:
-                        game = read_account_token(dm)
-                    except Exception:
-                        game = ""
-            if game and len(game) >= 32 and game not in tried:
-                tried.add(game)
-                token_path.parent.mkdir(parents=True, exist_ok=True)
-                token_path.write_text(game)
+                        before_oauth(dm)
+                    except Exception as e2:
+                        _say(f"app update before login failed again (going on): {e2}")
+        # a freshly booted emulator can open the game slower than the waits allow:
+        # one more try (2026-12-20); an 'offline' device is waited for first and
+        # doesn't use a try up (2026-12-22)
+        attempt, recoveries = 0, 0
+        while attempt < 2:
+            attempt += 1
+            try:
+                refresh_token_via_app(dm, token_path, **kwargs)
+                tried.clear()
                 return True
-            if before_oauth is not None:
-                try:
-                    before_oauth(dm)
-                except Exception as e:
-                    _say(f"app update before login failed (going on): {e}")
-                    if _offline(e) and _back_online():
-                        try:
-                            before_oauth(dm)
-                        except Exception as e2:
-                            _say(f"app update before login failed again (going on): {e2}")
-            # a freshly booted emulator can open the game slower than the waits allow:
-            # one more try (2026-12-20); an 'offline' device is waited for first and
-            # doesn't use a try up (2026-12-22)
-            attempt, recoveries = 0, 0
-            while attempt < 2:
-                attempt += 1
-                try:
-                    refresh_token_via_app(dm, token_path, **kwargs)
-                    tried.clear()
-                    return True
-                except Exception as e:
-                    _say(f"OAuth token refresh, try {attempt}/2: {e}")
-                    if _offline(e) and recoveries < 2:
-                        recoveries += 1
-                        if _back_online():
-                            attempt -= 1
-            return False
-        finally:
-            # shutdown only stops an emulator WE launched (at the start or while recovering)
-            if power is not None:
-                power.shutdown()
+            except Exception as e:
+                _say(f"OAuth token refresh, try {attempt}/2: {e}")
+                if _offline(e) and recoveries < 2:
+                    recoveries += 1
+                    if _back_online():
+                        attempt -= 1
+        return False
+
+    def release(background: bool = True) -> None:
+        # only stops an emulator WE launched (at the start or while recovering)
+        if power is not None:
+            power.shutdown(dm, background=background)
+
+    _refresh.release = release
     return _refresh

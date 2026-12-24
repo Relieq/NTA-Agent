@@ -149,6 +149,13 @@ class GameSession:
                         raise
                     err = e2
             raise TokenChainBroken(str(err)) from err
+        finally:                     # the emulator started for the token is not needed now
+            release = getattr(self.token_refresher, "release", None)
+            if release is not None:
+                try:
+                    release()
+                except Exception:
+                    pass
 
     def _try_login(self, account_token: str | None, *, timeout: float = 15) -> dict:
         if account_token is None:
