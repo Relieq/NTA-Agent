@@ -226,6 +226,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     router = Router(_route_terrain, on_event=on_event)
     agent.actions.router = router   # every move/occupy takes the fastest route
     router.paused = lambda: read_mode(cfg.control_path) == "pause"
+    router.policy = service.policy if service is not None else None
     # choosing a cell can take minutes of forecasts: armies due at a stop go on meanwhile
     from nta_agent.execution.predictors.sim_bridge import get_bridge
 
@@ -590,7 +591,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     def on_tick(i, fired, state):
         # FIRST: a new match drops the old armies / dig / buffers state before anything acts on it
         # (dig.tick used to run first and, on the previous match's dig, blocked the loop for minutes)
-        _safe(lambda: check_new_game(profile, cfg, state, on_event, services=[dig]))
+        _safe(lambda: check_new_game(profile, cfg, state, on_event, services=[dig, service]))
         _safe(_snapshot, state)
         _safe(log.tick, i, fired, state)
         _safe(_write_health)

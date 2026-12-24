@@ -76,7 +76,7 @@ const code = (d) => (d.ecode ? " (mã " + d.ecode + ")" : "");
 const attack = (d) => names(d.order) + " đánh ô " + cell(d.target) + ", dự tính mất " + String(d.loss_percent ?? 0).replace(".", ",") + "% quân";
 const FIGHT = "Đánh ô", MOVE = "Di chuyển", LEVEL = "Nâng cấp", MAKE = "Rèn, xây", WARN = "Cảnh báo", ERR = "Lỗi", REST = "Khác";
 export const LOG_KINDS = [FIGHT, MOVE, LEVEL, MAKE, WARN, ERR, REST];
-const DROP = { army_gone: "đội không còn", too_old: "quá lâu", moved_elsewhere: "đội đã được điều đi nơi khác", already_ours: "ô đã là của bạn" };
+const DROP = { army_gone: "đội không còn", too_old: "quá lâu", moved_elsewhere: "đội đã được điều đi nơi khác", already_ours: "ô đã là của bạn", policy: "chính sách mới làm trận này mất thêm lính" };
 const REFUSE = { 500081: "ô đã đủ số đội", 500080: "có đội đang ở Thao Trường" };
 const EVENTS = {
  occupy_plan: (d) => [FIGHT, attack(d)], farm_plan: (d) => [FIGHT, attack(d)], dig_step: (d) => [FIGHT, "Dig: " + attack(d)],
@@ -88,6 +88,8 @@ const EVENTS = {
  occupy_refused: (d) => [FIGHT, "Máy chủ từ chối chiếm ô " + xy(d.target_xy) + ": " + (REFUSE[d.ecode] || "mã " + d.ecode)],
  cell_changed: (d) => [FIGHT, "Quái ở ô " + xy(d.xy) + " đã khác trước, agent chọn lại"],
  battle_loss: (d) => [WARN, "Mất " + d.self_dead + " lính tại ô " + cell(d.cell) + (d.aoe ? ", quái có chiêu diện rộng" : "")],
+ policy_hold: (d) => [REST, "Chính sách bạn chọn sẽ gửi sau khoảng " + dur(d.wait_s) + ", chờ quân vào trận ở " + (d.cells_xy || []).map(xy).join(", ")],
+ policy_sent: () => [REST, "Đã gửi chính sách bạn chọn lên game"],
  route: (d) => [MOVE, names(d.armies) + (d.attack ? " đi đánh " : " tới ") + xy(d.dest_xy) + ", dừng ở " + (d.stops_xy || []).map(xy).join(" rồi ")],
  route_leg: (d) => [MOVE, "Chặng " + xy(d.from_xy) + " tới " + xy(d.to_xy) + ", " + dur(d.game_s)],
  route_dropped: (d) => [MOVE, "Bỏ tuyến tới " + xy(d.dest_xy) + ": " + (DROP[d.why] || d.why)],
