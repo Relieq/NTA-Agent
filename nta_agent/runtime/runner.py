@@ -9,6 +9,7 @@ from nta_agent.execution.agent import LOGIN_SECURITY, VERSION_REJECTED, Agent, G
 from nta_agent.execution.captcha import CaptchaSolver
 from nta_agent.execution.heuristics import RuleEngine
 from nta_agent.io.adb import DeviceManager
+from nta_agent.io.api import gate
 from nta_agent.io.api.client import ApiError, ServerConfig
 from nta_agent.io.api.session import GameSession
 from nta_agent.io.bootstrap import make_token_refresher
@@ -32,7 +33,25 @@ def run_services(state, cfg, service, brain, forts, safe, observer=None) -> bool
     return True
 
 
+def server_stop(cfg, why, log, **watch_kw) -> None:
+    """The server sent us out (or would not let us in). Say why and, for a maintenance, tell
+    the player when it is over. Never logs in again: starting is the player's choice."""
+    if isinstance(why, gate.AccountBanned):
+        log.append("account_banned", why.info)
+        return
+    if not isinstance(why, gate.Maintenance):
+        log.append("server_kicked", str(why))
+        return
+    log.append("maintenance", {"why": why.why, "starts": why.starts, "until": why.until})
+    if gate.watch(cfg.host, why, stopped=lambda: read_mode(cfg.control_path) == "stop",
+                  **watch_kw):
+        log.append("maintenance_over")
+
+
 def build_session(cfg: RuntimeConfig) -> GameSession:
+    ban = gate.read_ban(cfg.ban_path)
+    if ban is not None:
+        raise gate.AccountBanned(ban)
     dm = DeviceManager.connect()
     # when the token chain breaks, the emulator is started for the refresh (and stopped again)
     # instead of waiting for the player to open it; one already running is never touched
@@ -44,7 +63,8 @@ def build_session(cfg: RuntimeConfig) -> GameSession:
         dm, cfg.token_path, power=power,
         before_oauth=lambda d: ensure_app_current(d, paths.data_dir() / "gameupdate"))
     session = GameSession(server=ServerConfig(host=cfg.host),
-                          token_path=cfg.token_path, token_refresher=refresher)
+                          token_path=cfg.token_path, token_refresher=refresher,
+                          ban_path=cfg.ban_path)
     session.connect(timeout=15)
     session.login(distinct_id=cfg.distinct_id)
     session.enter_game(distinct_id=cfg.distinct_id)
@@ -89,6 +109,9 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         from nta_agent.runtime.lobby import wait_for_match
         try:
             session = wait_for_match(cfg, build_session, on_event=log.append)
+        except gate.ServerStop as e:
+            server_stop(cfg, e, log)
+            return None
         except ApiError as e:
             # the game updated before this start: update the data, then start over on it
             if _update_after_rejection(e, log):
@@ -621,6 +644,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         log.append("keep_awake", "on")   # the PC will not idle-sleep while the agent runs
     from nta_agent.io.api.session import NoMatchError
     match_over = False
+    sent_out = None
     try:
         agent.run(ticks=ticks, interval=cfg.interval, on_tick=on_tick,
                   control=lambda: read_mode(cfg.control_path))
@@ -634,6 +658,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         match_over = True
         _reset_sim()
         log.append("game_updated", e.result)
+    except gate.ServerStop as e:
+        sent_out = e
     except KeyboardInterrupt:
         log.append("interrupted")
     except Exception as e:  # last-resort: record why the loop died before re-raising
@@ -645,4 +671,6 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         _safe(write_snapshot, session.state, cfg.snapshot_path)
         log.append("error_summary", errlog.summary(since=run_started))  # this run's roll-up
         session.close()
+    if sent_out is not None:
+        server_stop(cfg, sent_out, log)
     return match_over

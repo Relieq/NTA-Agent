@@ -1240,6 +1240,12 @@ def login_block(event_log_path) -> dict | None:
             block = {"reason": "security", "ts": e.get("ts"), "detail": str(d or "")}
         elif kind == "game_update" and isinstance(d, dict) and not d.get("ok"):
             block = {"reason": "version", "ts": e.get("ts"), "detail": str(d.get("detail") or "")}
+        elif kind == "maintenance":
+            d = d if isinstance(d, dict) else {}
+            block = {"reason": "maintenance", "ts": e.get("ts"), "detail": "",
+                     "starts": d.get("starts"), "until": d.get("until")}
+        elif kind in ("maintenance_over", "server_kicked"):
+            block = {"reason": kind, "ts": e.get("ts"), "detail": ""}
         elif kind in ("started", "recovered", "game_updated"):
             block = None
     return block
@@ -1253,7 +1259,11 @@ def read_alerts(cfg) -> dict:
     except (OSError, ValueError):
         out = {"level": "ok", "captured": None, "incoming": [], "approach": {}}
     if isinstance(out, dict):
-        out["login_block"] = login_block(cfg.event_log_path)
+        from nta_agent.io.api.gate import read_ban
+        ban = read_ban(cfg.ban_path)
+        out["login_block"] = (login_block(cfg.event_log_path) if ban is None else
+                              {"reason": "banned", "ts": ban.get("at"), "detail": "",
+                               "type": ban.get("type"), "until": ban.get("until")})
     return out
 
 
@@ -1473,7 +1483,8 @@ class Handler(BaseHTTPRequestHandler):
             action = parsed.path[len("/api/agent/"):]
             sup = self.server.supervisor
             fn = {"start": sup.start, "stop": sup.stop,
-                  "pause": sup.pause, "resume": sup.resume}.get(action)
+                  "pause": sup.pause, "resume": sup.resume,
+                  "clear-ban": getattr(sup, "clear_ban", None)}.get(action)
             if fn is None:
                 self._json(404, {"ok": False, "error": "unknown agent action"})
                 return

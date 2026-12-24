@@ -198,6 +198,8 @@ def test_dashboard_writes_an_apply_request_only_while_the_agent_waits_for_one(tm
 # --- the match ends WHILE the agent runs: a reconnect must not replay the old server ---
 
 class _LobbyClient:
+    halted = None
+
     def __init__(self, rooms):
         self.rooms, self.calls = rooms, []
 
