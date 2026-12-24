@@ -36,7 +36,12 @@ class ServerConfig:
 
 
 class ApiError(RuntimeError):
-    """A request returned a non-empty S2C_RESULT.error."""
+    """A request returned a non-empty S2C_RESULT.error. ``data``: the reply that came with it
+    (a suspended account's login carries the reason and the time left)."""
+
+    def __init__(self, *args, data: dict | None = None):
+        super().__init__(*args)
+        self.data = data or {}
 
 
 class NotConnected(RuntimeError):
@@ -72,9 +77,27 @@ class GameClient:
     _lock: threading.Lock = field(init=False, default_factory=threading.Lock)
     _connected: threading.Event = field(init=False, default_factory=threading.Event)
     on_push: Callable[[str, dict], None] | None = None
+    halted: Exception | None = None   # set by halt(): nothing is sent any more
 
     # ---- lifecycle ------------------------------------------------------- #
+    def halt(self, why: Exception) -> None:
+        """The server wants us out: drop the connection and refuse every later request with
+        ``why``. Safe to call from the network thread (a push handler)."""
+        with self._lock:
+            if self.halted is not None:
+                return
+            self.halted = why
+            for pending in self._pending.values():
+                pending.error = "halted"
+                pending.event.set()
+            self._pending.clear()
+        self._connected.clear()
+        if self._mqtt:
+            self._mqtt.disconnect()
+
     def connect(self, timeout: float = 15) -> None:
+        if self.halted is not None:
+            raise self.halted
         c = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2,
             client_id=self.client_id,
@@ -121,6 +144,8 @@ class GameClient:
     # ---- request/reply --------------------------------------------------- #
     def request(self, route: str, params: dict[str, Any] | None = None, timeout: float = 15) -> dict:
         """Send ``route`` (e.g. "lobby/HD_TryLogin") and block for the decoded reply."""
+        if self.halted is not None:
+            raise self.halted
         params = params or {}
         msg_name = route.replace("/", "_").upper()
         c2s, s2c = msg_name + "_C2S", msg_name + "_S2C"
@@ -142,8 +167,10 @@ class GameClient:
         if not pending.event.wait(timeout):
             self._pending.pop(req_id, None)
             raise TimeoutError("request %s timed out" % route)
+        if self.halted is not None:
+            raise self.halted
         if pending.error:
-            raise ApiError("%s: %s" % (route, pending.error))
+            raise ApiError("%s: %s" % (route, pending.error), data=pending.data)
         return pending.data or {}
 
     # ---- paho callbacks -------------------------------------------------- #
@@ -168,9 +195,8 @@ class GameClient:
 
         pending = self._pending.pop(req_id, None) if req_id is not None else None
         if pending is not None:
-            if error:
-                pending.error = error
-            elif data_bytes:
+            pending.error = error
+            if data_bytes:
                 try:
                     pending.data = self.codec.decode(pending.s2c, data_bytes)
                 except Exception as e:  # keep raw on decode failure

@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from nta_agent.io.api import gate
 from nta_agent.io.api.client import ApiError, GameClient, ServerConfig
 from nta_agent.state.schema import GameState
 from nta_agent.state.store import apply_user
@@ -81,6 +82,8 @@ class GameSession:
     # called with no args when the token chain is broken; should refresh token_path
     # (e.g. re-auth via the app over ADB) and return True on success.
     token_refresher: Callable[[], bool] | None = None
+    ban_path: Path | None = None    # where a suspended account is remembered
+    maintenance: gate.Maintenance | None = None   # announced, not begun yet
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _distinct_id: str = ""
     _sid: int | None = None
@@ -102,9 +105,70 @@ class GameSession:
     def __post_init__(self):
         self.client = GameClient(server=self.server)
         self.client.on_push = self._on_push
+        if self.ban_path is None:
+            self.ban_path = gate.default_ban_path()
+
+    # ---- may we be here? -------------------------------------------------- #
+    @property
+    def halted(self) -> Exception | None:
+        """Why nothing may be sent any more (a :class:`gate.ServerStop`), or None. An announced
+        maintenance counts from a few minutes before its start."""
+        m = self.maintenance
+        if self.client.halted is None and m is not None \
+                and time.time() >= (m.starts or 0) - gate.LEAVE_BEFORE_S:
+            self.client.halt(m)
+        return self.client.halted
+
+    def _gate(self) -> None:
+        """Before connecting and before EVERY login: raises unless the account is not known to
+        be suspended and the server says it is open to players."""
+        if self.halted is not None:
+            raise self.halted
+        ban = gate.read_ban(self.ban_path)
+        if ban is not None:
+            raise gate.AccountBanned(ban)
+        gate.check(self.server.host)
+
+    def _banned(self, ban_type, surplus_ms=None) -> gate.AccountBanned:
+        info = gate.ban_info(ban_type, surplus_ms)
+        gate.write_ban(self.ban_path, info)
+        return gate.AccountBanned(info)
+
+    def _ask(self, route: str, params: dict, **kw) -> dict:
+        """A login/entry request: 'server closed' and 'account suspended' end the session."""
+        try:
+            return self.client.request(route, params, **kw)
+        except ApiError as e:
+            if gate.BANNED in str(e):
+                stop = self._banned(e.data.get("banAccountType"),
+                                    e.data.get("banAccountSurplusTime"))
+            elif gate.ROOM_CLOSED in str(e):
+                stop = gate.Maintenance("closed")
+            else:
+                raise
+            self.client.halt(stop)
+            raise stop from e
+
+    def _on_stop_push(self, route: str, data: dict) -> None:
+        """The pushes with which the server sends players out (network thread)."""
+        if route == "game/OnGameClose":
+            self.client.halt(gate.Maintenance("closing"))
+        elif route == "game/OnKick":
+            kind = int(data.get("type") or 0)
+            if kind == 1:
+                self.client.halt(self._banned(data.get("banType")))
+            elif kind in (2, 3):
+                self.client.halt(gate.Kicked(f"kicked by the server (type {kind})"))
+        elif route == "lobby/OnNotify":
+            for item in data.get("list") or []:
+                if item.get("type") == 2:
+                    m = gate.notice_maintenance(item.get("data_2") or {}, time.time())
+                    if m is not None:
+                        self.maintenance = m
 
     # ---- lifecycle ------------------------------------------------------- #
     def connect(self, timeout: float = 15) -> None:
+        self._gate()
         self.client.connect(timeout=timeout)
 
     def close(self) -> None:
@@ -163,7 +227,8 @@ class GameSession:
                 raise ValueError("no account_token given and token_path is empty")
             account_token = self.token_path.read_text().strip()
         opts = self._login_opts
-        reply = self.client.request(
+        self._gate()
+        reply = self._ask(
             "lobby/HD_TryLogin",
             {
                 "accountToken": account_token,
@@ -221,8 +286,8 @@ class GameSession:
                 team = {}
             raise NoMatchError(self, rooms, team)
 
-        self.client.request("lobby/HD_SelectGameServer", {"sid": int(sid)})
-        entry = self.client.request("game/HD_Entry", {
+        self._ask("lobby/HD_SelectGameServer", {"sid": int(sid)})
+        entry = self._ask("game/HD_Entry", {
             "sid": int(sid), "version": version, "isReconnect": is_reconnect,
             "distinctId": distinct_id, "lang": lang, "os": "Android 9",
             "platform": "google", "pos": 0,
@@ -245,6 +310,7 @@ class GameSession:
         Replays the remembered distinct_id/sid. Raises TokenChainBroken (via login)
         if the token is spent and no refresher fixes it. Returns True on success.
         """
+        self._gate()
         self.client.reconnect(timeout=timeout)
         self.login(distinct_id=self._distinct_id, timeout=timeout)
         if self._sid is not None:
@@ -290,6 +356,7 @@ class GameSession:
                 data = {"_raw_len": len(raw)}
         elif raw:
             data = {"_raw_len": len(raw)}
+        self._on_stop_push(route, data)
         rec = PushRecord(ts=time.time(), route=route, msg_type=msg_type, data=data)
         with self._lock:
             self.pushes.append(rec)

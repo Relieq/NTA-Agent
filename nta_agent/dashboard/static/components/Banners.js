@@ -49,18 +49,29 @@ export default {
   const eta=(h)=>{ const s=h.eta_s-(live.now-(al.value.updated_at||live.now)); return s>0 ? "tới sau khoảng "+dur(s) : "đã tới nơi"; };
   const crashed=computed(()=>live.status.engine==="CRASHED");
   const offline=computed(()=>alive() && live.health && live.health.degraded);
-  return { live, upd, updMsg, hid, doUpdate, lobby, chosen, lobbyMsg, optLabel, applyMatch, when, waiting, al, eta, xy, crashed, offline, showLog };
+  async function clearBan(){
+   if(!confirm("Tài khoản đã được nhà phát hành mở khóa rồi? Gỡ chốt xong agent vẫn dừng cho tới khi bạn bấm Bật.")) return;
+   await postJSON("/api/agent/clear-ban",{}); const a=await getJSON("/api/alerts"); if(a) live.alerts=a;
+  }
+  return { clearBan, live, upd, updMsg, hid, doUpdate, lobby, chosen, lobbyMsg, optLabel, applyMatch, when, waiting, al, eta, xy, crashed, offline, showLog };
  },
  template:`<div class="col banners">
   <div v-if="crashed" role="alert" class="banner bad"><div><strong>Agent dừng vì lỗi</strong><br>Bấm Bật để chạy lại, hoặc xem các dòng cuối của nhật ký lỗi.
     <pre v-if="showLog" class="err">{{ (live.status.log_tail||[]).join("\\n") }}</pre></div>
    <button v-if="(live.status.log_tail||[]).length" @click="showLog=!showLog">{{ showLog ? "Ẩn lỗi" : "Xem lỗi" }}</button></div>
   <div v-if="offline" role="status" class="banner warn"><div><strong>Mất kết nối với máy chủ game</strong><br>Agent đang thử nối lại.<template v-if="live.health.recover_count"> Đã tự phục hồi {{ live.health.recover_count }} lần trong phiên này.</template></div></div>
-  <div v-if="al.login_block" role="alert" class="banner bad"><div>
-   <template v-if="al.login_block.reason==='security'"><strong>Máy chủ từ chối đăng nhập: xác minh thất bại (mã 500114)</strong><br>
+  <div v-if="al.login_block" role="alert" class="banner" :class="['maintenance','maintenance_over'].includes(al.login_block.reason) ? 'warn' : 'bad'"><div>
+   <template v-if="al.login_block.reason==='banned'"><strong>Tài khoản game đang bị khóa</strong><br>
+    Agent đã dừng và không đăng nhập nữa.<template v-if="al.login_block.type"> Mã lý do {{ al.login_block.type }}.</template><template v-if="al.login_block.until"> Khóa tới {{ when(al.login_block.until) }}.</template> Mở game để xem lý do.</template>
+   <template v-else-if="al.login_block.reason==='maintenance'"><strong>Máy chủ bảo trì</strong><br>
+    Agent đã thoát game.<template v-if="al.login_block.starts"> Bắt đầu {{ when(al.login_block.starts) }}.</template><template v-if="al.login_block.until"> Dự kiến xong {{ when(al.login_block.until) }}.</template> Khi máy chủ mở lại, trang này sẽ báo.</template>
+   <template v-else-if="al.login_block.reason==='maintenance_over'"><strong>Máy chủ đã mở lại sau bảo trì</strong><br>Agent vẫn đang dừng.</template>
+   <template v-else-if="al.login_block.reason==='server_kicked'"><strong>Máy chủ đã đưa tài khoản ra khỏi game</strong><br>Agent đã dừng và không tự đăng nhập lại.</template>
+   <template v-else-if="al.login_block.reason==='security'"><strong>Máy chủ từ chối đăng nhập: xác minh thất bại (mã 500114)</strong><br>
     Có thể game đã bắt buộc đăng nhập bảo mật. Agent không tự vượt được, cần bạn quyết định hướng xử lý.</template>
    <template v-else><strong>Máy chủ báo phiên bản game quá cũ (mã 500060)</strong><br>
-    Agent chưa tự cập nhật được: {{ al.login_block.detail }}. Agent sẽ thử lại sau mỗi 30 phút.</template></div></div>
+    Agent chưa tự cập nhật được: {{ al.login_block.detail }}. Agent sẽ thử lại sau mỗi 30 phút.</template></div>
+   <button v-if="al.login_block.reason==='banned'" @click="clearBan">Đã được mở khóa</button></div>
   <template v-if="!waiting">
    <div v-if="al.level==='captured'" role="alert" class="banner bad"><div><strong>Thành chính đã bị chiếm</strong><br>
     Người chiếm: người chơi {{ al.captured.uid }}. Agent đã ngừng mọi hành động. Vào game để chọn tái lập thành, quyết toán hoặc chờ.</div></div>

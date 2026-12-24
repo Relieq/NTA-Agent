@@ -68,6 +68,7 @@ def test_banners_cover_every_situation():
     b = _c("Banners")
     _has(b, "Thành chính đã bị chiếm", "Quân địch đang tiến vào", "Địch áp sát thành chính")
     _has(b, "login_block", "500114", "500060", "log_tail", "degraded")
+    _has(b, "'banned'", "'maintenance'", "maintenance_over", "server_kicked", "/api/agent/clear-ban")
     _has(b, "/api/lobby/apply", "Đăng ký trận", "/api/update/apply", "/api/update/log", "confirm(")
 
 

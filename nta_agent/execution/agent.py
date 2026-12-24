@@ -130,6 +130,13 @@ class Agent:
         if res.get("ok"):
             raise GameDataUpdated(res)
 
+    def _leave_if_told(self) -> None:
+        """Maintenance, kick or suspension: end the run (raises ``gate.ServerStop``). Rules
+        swallow their errors, so the loop asks the session itself."""
+        why = getattr(self.session, "halted", None)
+        if why is not None:
+            raise why
+
     def _probe(self) -> bool:
         """Actively test the connection with a cheap read. True if it answered."""
         try:
@@ -165,6 +172,7 @@ class Agent:
             mode = control() if control else "run"
             if mode == "stop":
                 break
+            self._leave_if_told()
             if self._health_check():
                 continue  # a silent half-open connection was detected + recovered
             try:
@@ -174,12 +182,14 @@ class Agent:
                 else:
                     fired = self.tick()
             except _TRANSIENT as e:
+                self._leave_if_told()
                 self._emit("connection_lost", e)
                 self._recover()
                 continue  # retry the tick immediately after recovery
             except ApiError as e:
                 # A session-down ApiError (e.g. "Service(type:game) not found",
                 # re-raised from a rule) is recoverable; a real ecode is not.
+                self._leave_if_told()
                 if is_session_error(e):
                     self._emit("connection_lost", e)
                     self._recover()

@@ -63,6 +63,10 @@ class RuntimeConfig:
         return self.log_dir / "lessons.json"
 
     @property
+    def ban_path(self) -> Path:
+        return self.log_dir / "ban.json"        # the account is suspended: no login
+
+    @property
     def health_path(self) -> Path:
         return self.log_dir / "health.json"
 

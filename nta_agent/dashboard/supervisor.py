@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from nta_agent import paths
+from nta_agent.io.api import gate
 from nta_agent.runtime.control import read_mode, reset, write_control
 from nta_agent.runtime.proc import hard_kill, pid_alive
 
@@ -70,6 +71,9 @@ class AgentSupervisor:
             self._reap_if_exited()
             if self._alive():
                 return self._status()
+            if gate.read_ban(self.cfg.ban_path) is not None:
+                return {**self._status(), "error": "Tài khoản game đang bị khóa, agent không "
+                                                   "đăng nhập. Chỉ gỡ chốt khi đã được mở khóa."}
             from nta_agent.setup import steps
             if not steps.ready():
                 return {**self._status(),
@@ -119,6 +123,12 @@ class AgentSupervisor:
             self._proc = None
             self._pid = 0
             self._clear_pidfile()
+            return self._status()
+
+    def clear_ban(self) -> dict:
+        """The player says the account is open again. Does not start the agent."""
+        with self._lock:
+            Path(self.cfg.ban_path).unlink(missing_ok=True)
             return self._status()
 
     def pause(self) -> dict:
