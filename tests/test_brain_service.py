@@ -278,7 +278,7 @@ def test_brain_save_keeps_dashboard_expansion(tmp_path):
 def test_urgent_fires_on_new_battle_loss(tmp_path):
     from nta_agent.execution.ledger import FailureLedger
     led = FailureLedger(tmp_path / "failures.json")
-    led.record("battle_loss", {"self_dead": 2, "counterfactual": {"best_order": "tank_first"}})
+    led.record("battle_loss", {"self_dead": 2, "counterfactual": {"best_order": "tank_first", "real_dead": 1}})
     cfg = SimpleNamespace(profile_path=tmp_path / "profile.json",
                           failures_path=tmp_path / "failures.json",
                           forts_path=tmp_path / "missing_forts.json",
@@ -292,7 +292,7 @@ def test_urgent_fires_on_new_battle_loss(tmp_path):
 def test_digest_carries_failures_to_the_llm(tmp_path):
     from nta_agent.execution.ledger import FailureLedger
     led = FailureLedger(tmp_path / "failures.json")
-    led.record("battle_loss", {"self_dead": 1, "counterfactual": {"best_order": "tank_first"}})
+    led.record("battle_loss", {"self_dead": 1, "counterfactual": {"best_order": "tank_first", "real_dead": 1}})
     cfg = SimpleNamespace(profile_path=tmp_path / "profile.json",
                           failures_path=tmp_path / "failures.json",
                           forts_path=tmp_path / "nf.json", decisions_path=tmp_path / "nd.json",

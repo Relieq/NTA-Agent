@@ -91,7 +91,7 @@ class LossObserver:
                     faithful = False
                 ctx["enemy_ids"] = summ.get("enemy_ids", [])
                 ctx["aoe"] = bool(summ.get("aoe"))
-            cf = best_counterfactual_order(self.bridge, record) if faithful else None
+            cf = best_counterfactual_order(self.bridge, record, listed_dead) if faithful else None
             if cf:
                 ctx["counterfactual"] = cf
         eid = self.ledger.record("battle_loss", ctx)
