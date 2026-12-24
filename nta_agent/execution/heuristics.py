@@ -1528,8 +1528,11 @@ class OccupyCell:
                         enemy = {"armys": [{"index": c.index, "uid": "npc", "owner": "",
                                             "state": 2, "pawns": c.defenders}],
                                  "hp": [c.hp[0], c.hp[1]]}
+                    # a policy waiting to be sent counts for battles it will reach in time
+                    hold = getattr(getattr(actions, "router", None), "policy", None)
+                    seen = hold.state_for(state, plan.armies, c.index) if hold else state
                     pred = sim.predict_armies(
-                        state, self._from_launch(plan.armies, c.index, actions),
+                        seen, self._from_launch(plan.armies, c.index, actions),
                         target_index=c.index, land_id=c.land_id,
                         distance=dist, enemy_army_conf=enemy)
                     pred.source = "sim"

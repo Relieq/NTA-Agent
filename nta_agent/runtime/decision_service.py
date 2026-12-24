@@ -47,9 +47,15 @@ class DecisionService:
         self.dismissals = DismissQueue(Path(cfg.commands_path).with_name("pending_dismissals.json"))
         from nta_agent.runtime.pawn_move_queue import PawnMoveQueue
         self.pawn_moves = PawnMoveQueue(Path(cfg.commands_path).with_name("pending_pawn_moves.json"))
+        from nta_agent.runtime.policy_hold import PolicyHold
+        self.policy = PolicyHold(actions, Path(cfg.commands_path).with_name("pending_policy.json"),
+                                 on_event=self._on_event)
         # {pawn_id: equip_uid} the player chose on the dashboard: kept so armies that
         # were marching (the game only equips idle armies) get it once they are idle
         self._equip_sync_path = Path(cfg.commands_path).with_name("equip_sync.json")
+
+    def reset_for_new_game(self) -> None:
+        self.policy.reset_for_new_game()
 
     def _equip_choices(self) -> dict:
         try:
@@ -89,6 +95,10 @@ class DecisionService:
         from nta_agent.runtime import world_random
         pools = world_random.load(self.cfg.world_random_path)             if hasattr(self.cfg, "world_random_path") else {}
         data = [asdict(d) for d in pending_decisions(state, self.config, pools=pools)]
+        for d in data:
+            held = self.policy.view(d["lv"]) if d["track"] == "policy" else None
+            if held:
+                d["held"] = held
         path = Path(self.cfg.decisions_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
@@ -179,13 +189,20 @@ class DecisionService:
         if tp is None:
             raise ValueError(f"unknown track {track!r}")
         if action == "select":
-            self.actions.study_select(lv, int(cmd["ceri_id"]), tp)
+            if track != "policy" or self.policy.choose(lv, int(cmd["ceri_id"])):
+                self.actions.study_select(lv, int(cmd["ceri_id"]), tp)
         elif action == "reroll":
+            if track == "policy":
+                self.policy.drop(lv)     # its options are gone
             self.actions.ceri_reset(lv, tp)
         else:
             raise ValueError(f"unknown action {action!r}")
 
     def tick(self, state) -> None:
+        try:
+            self.policy.tick(lambda lv, pid: self.actions.study_select(lv, pid, _TRACK_TP["policy"]))
+        except Exception as e:  # a network hiccup must not kill the loop
+            sys.stderr.write(f"[policy] held choice failed: {e}\n")
         try:
             self._write_decisions(state)
         except Exception as e:  # observability must not kill the loop

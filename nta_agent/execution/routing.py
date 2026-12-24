@@ -152,6 +152,7 @@ class Route:
     attack: bool
     same_speed: bool
     started: float
+    policy: tuple = ()    # battle policies the attack was forecast with
     due: float = 0.0      # when the current leg ends (server's time); 0 = unknown
 
 
@@ -174,6 +175,8 @@ class Router:
         self.measure = True       # log predicted vs the server's march time per leg
         self._clock = clock or _time.time
         self.routes: list[Route] = []
+        self.orders: dict[int, list] = {}   # {attacked cell: army uids in attack order}
+        self.policy = None       # runtime/policy_hold: policies in force when armies arrive
         self.paused = lambda: False      # the runner: no orders while the player pauses
         self._working = False            # inside send/tick: pump must not cut in
         self._looked = 0.0
@@ -206,6 +209,37 @@ class Router:
             return self.terrain_source()
         except Exception:
             return None
+
+    def eta(self, army, dest: int) -> float:
+        """Seconds until ``army`` would reach ``dest`` attacking, stops included."""
+        terrain = self._terrain()
+        start = int(army.get("index", 0) or 0)
+        if terrain is None or not terrain.main or start == int(dest):
+            return 0.0
+        speed = int(army.get("march_speed", 0) or 0) or DEFAULT_SPEED
+        try:
+            return plan(start, int(dest), terrain, attack=True, speed=speed)[1]
+        except Exception:
+            return 0.0
+
+    def _policy_mark(self, secs: float) -> tuple:
+        try:
+            return tuple(self.policy.mark(self._clock() + secs)) if self.policy else ()
+        except Exception:
+            return ()
+
+    def _policy_ok(self, armies, r, terrain) -> bool:
+        """Before the last leg: did a policy chosen since make this battle worse?"""
+        if self.policy is None or terrain is None:
+            return True
+        speed = min(int(a.get("march_speed", 0) or a.get("marchSpeed", 0) or 0)
+                    or DEFAULT_SPEED for a in armies)
+        try:
+            secs = terrain.leg_s(int(armies[0].get("index", 0) or 0), int(r.dest),
+                                 move=False, speed=speed)
+            return self.policy.still_good(armies, r.dest, r.policy, self._clock() + secs)
+        except Exception:
+            return True
 
     def heals_on_way(self, start: int, dest: int, *, speed: int = DEFAULT_SPEED,
                      attack: bool = True) -> bool:
@@ -266,7 +300,7 @@ class Router:
             groups.setdefault(int(a.get("index", 0) or 0), []).append(a)
         reply = None
         for start, grp in groups.items():
-            stops = []
+            stops, _secs = [], 0.0
             self._due = 0.0
             if terrain is not None and terrain.main:
                 speed = min(int(a.get("march_speed", 0) or 0) or DEFAULT_SPEED for a in grp)
@@ -289,7 +323,8 @@ class Router:
             reply = reply if reply is not None else r
             if stops:
                 self.routes.append(Route([str(a["uid"]) for a in grp], list(stops), dest,
-                                         attack, same_speed, self._clock(), self._due))
+                                         attack, same_speed, self._clock(),
+                                         self._policy_mark(_secs) if attack else (), self._due))
                 self._emit("route", {"from": start, "dest": dest, "attack": attack,
                                      "stops_xy": [list(_xy(s)) for s in stops],
                                      "dest_xy": list(_xy(dest)),
@@ -300,6 +335,9 @@ class Router:
         moves = [{"uid": str(a["uid"]), "index": int(a.get("index", 0) or 0)} for a in grp]
         if final and attack:
             reply = actions.occupy_cell(cell, moves, same_speed=same_speed, direct=True)
+            self.orders[int(cell)] = [m["uid"] for m in moves]
+            while len(self.orders) > 50:
+                self.orders.pop(next(iter(self.orders)))
         else:
             reply = actions.move_cell_army(moves, cell, same_speed=same_speed, direct=True)
         self._due = 0.0
@@ -386,6 +424,10 @@ class Router:
                 terrain = self._terrain()
                 if terrain is not None and int(r.dest) in terrain.owned:
                     self._emit("route_dropped", {"why": "already_ours",
+                                                 "dest_xy": list(_xy(r.dest))})
+                    continue
+                if not self._policy_ok(mine, r, terrain):
+                    self._emit("route_dropped", {"why": "policy",
                                                  "dest_xy": list(_xy(r.dest))})
                     continue
             try:
