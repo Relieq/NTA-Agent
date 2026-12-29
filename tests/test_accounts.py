@@ -82,6 +82,10 @@ def test_shown_name_is_the_players_then_the_games_then_a_number(data):
     assert accounts.who("u10") == {"name": "Tài khoản 2", "uid": ""}
     run = data / "accounts/u10/run"
     run.mkdir(parents=True)
+    (run / "talk.json").write_text(json.dumps({"channels": [{"msgs": [
+        {"uid": "2", "mine": True, "name": "Mới"}, {"uid": "1", "mine": True, "name": "Cũ"},
+        {"uid": "3", "mine": False, "name": "Ai"}]}]}), encoding="utf-8")
+    assert accounts.who("u10")["name"] == "Mới"               # data from before the name was kept
     (run / "state.json").write_text('{"uid": "123", "nickname": "Làng"}', encoding="utf-8")
     assert accounts.who("u10") == {"name": "Làng", "uid": "123"}
     accounts.rename("u10", "Phụ")
