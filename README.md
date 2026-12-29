@@ -30,14 +30,17 @@ không cần mở giả lập khi chạy hằng ngày. Mọi quyết định m�
 
 ### 🏰 Tổng quan: tài nguyên, công trình, hàng đợi xây
 Theo dõi lương thực, gỗ, đá, sắt, vàng… và tự nâng cấp công trình theo **thứ tự xây do bạn
-sắp xếp** (kéo-thả, có thể bỏ qua công trình không muốn).
+sắp xếp** (kéo-thả, có thể bỏ qua công trình không muốn). **Kho và Kho Lương** đứng ngoài thứ tự này: agent chỉ
+nâng khi tài nguyên và rương thật sự sắp lãng phí, hoặc khi có việc tốn nhiều hơn sức chứa. Trang Xây
+dựng có khung cho biết từng điều kiện đã đạt chưa.
 
 ### ⚔ Quân đội và nhóm quân
 <img src="docs/images/armies.png" alt="Quân đội" width="900">
 
 - Chiếm ô quanh lãnh thổ bằng **mô phỏng trận đánh chính engine của game**: chỉ đánh khi
   dự đoán thắng trong giới hạn tổn thất bạn đặt. **Thể lực chỉ trả cho rương**: hết thể lực vẫn
-  mở rộng được (chỉ không có rương). Bị đồng minh bao quanh cũng không kẹt: ô kề đất đồng minh
+  mở rộng được (chỉ không có rương), nhưng agent **để dành các ô giàu** (cấp 3 trở lên) đủ cho 50 thể lực
+  hồi lại hôm sau. Đấu tự do không giới hạn thể lực nên không để dành. Bị đồng minh bao quanh cũng không kẹt: ô kề đất đồng minh
   cũng đánh được (đúng luật game).
 - Mặc định mỗi đội farm đánh **riêng** khi một mình đủ thắng (dùng ít quân nhất); cả nhóm chỉ ra
   chung khi một đội không đủ sức.
@@ -85,7 +88,7 @@ Khi một dòng mong muốn đạt mức, agent **khoá** dòng đó rồi dùng
 <img src="docs/images/territory.png" alt="Bản đồ lãnh thổ" width="760">
 
 Bản đồ lãnh thổ trực tiếp: ô đã chiếm, biên giới, quân địch, vùng gợi ý xây **Cứ Điểm**
-(bấm 1 ô là agent xây). Kiểu mở rộng xoắn ốc / bạch tuộc tuỳ tình hình địch.
+(bấm một ô đất trống bất kỳ của bạn là agent xây, kể cả ở biên giới gần thành). Kiểu mở rộng xoắn ốc / bạch tuộc tuỳ tình hình địch.
 
 **⛏ Dig theo đường bạn vẽ:** bấm **✏ Vẽ đường dig**, giữ chuột trái và **kéo qua từng ô** (bắt đầu từ đất của
 bạn hoặc ô kề đất đồng minh; kéo ngược để xoá; Shift hoặc chuột phải để di chuyển bản đồ).

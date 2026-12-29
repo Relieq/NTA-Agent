@@ -1678,7 +1678,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if idx not in zone:
                 self._json(400, {"ok": False,
-                                 "error": "không xây được ở ô này: phải là đất trống của bạn, ngoài vùng 6 ô quanh thành"})
+                                 "error": "không xây được ở ô này: phải là đất của bạn và chưa có công trình"})
                 return
             from nta_agent.runtime import fort_queue
             fort_queue.add(cfg.pending_forts_path, idx)   # persistent queue, retried

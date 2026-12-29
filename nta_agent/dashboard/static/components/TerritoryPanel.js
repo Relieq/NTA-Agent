@@ -149,6 +149,8 @@ export default {
   function goTeam(t){ const p=layers.go && map.tips[t.uid]; if(p) map.center((p[0]-map.ox)/map.scale-.5, MW-.5-(p[1]-map.oy)/map.scale, 26);
    else map.center(t.index%MW, Math.floor(t.index/MW), 26); }
   const goCell=(p)=>map.center(p[0],p[1],26);
+  // steps to the 2x2 main city; within 6 armies are already fast
+  const cityGap=(i)=>{ const m=(live.state||{}).main_city_index||0, d=(a,b)=>Math.max(b-a,0,a-b-1); return m ? d(i%MW,m%MW)+d(Math.floor(i/MW),Math.floor(m/MW)) : 99; };
   const pop=computed(()=>{ const i=sel.value; if(i==null) return null; void live.forts; void live.armies;
    const k=kindOf(i), l=landOf(i%MW,Math.floor(i/MW)), t=map.d.troops[i], r=rally.value, v=act.value && (act.value.cells||{})[i];
    let title="", why="";
@@ -156,7 +158,7 @@ export default {
     why="Phải "+r.members.length+" đội cùng đánh mới sạch. "+(late.length ? "Đang đợi "+list(late)+"." : "Các đội đã tới đủ."); }
    else if(k==="biên giới trống" && act.value){ title="Vì sao chưa đánh"; why=whyCell(v,l,((live.profile||{}).occupy||{}).max_loss); }
    return { at:cell(i), kind:[cap(k),landText(i)].filter(Boolean).join(", ")+".", armies:t ? t.armies : [], title, why, mark:markText(i),
-    fort:gain.has(i), gain:gain.get(i), rank:sites.value.findIndex(s=>s.index===i)+1, site:sites.value.find(s=>s.index===i), capped:F.value.fort_cap>0 && F.value.fort_count>=F.value.fort_cap,
+    near:cityGap(i)<=6, fort:gain.has(i), gain:gain.get(i), rank:sites.value.findIndex(s=>s.index===i)+1, site:sites.value.find(s=>s.index===i), capped:F.value.fort_cap>0 && F.value.fort_count>=F.value.fort_cap,
     dig:(k==="trống"||k==="biên giới trống") && !(l&&l.block) }; });
   async function buildFort(){ const i=sel.value, r=await postJSON("/api/forts/build",{index:i});
    said.value=(r&&r.ok) ? "Đã gửi lệnh xây Cứ Điểm tại "+cell(i)+"." : ((r&&r.error)||"Không gửi được lệnh"); sel.value=null; refresh.forts();
@@ -193,6 +195,7 @@ export default {
      <template v-if="pop.fort">
       <p v-if="pop.site"><b>Gợi ý Cứ Điểm số {{ pop.rank }}, mở hướng {{ pop.site.side }}</b><br><span class="mu">Đưa {{ (pop.site.rich||[]).length }} ô giàu đang tô cam gần hơn trung bình {{ min(pop.site.nearer) }} ô: {{ levels(pop.site) }}. Cách thành hoặc Cứ Điểm gần nhất {{ pop.site.gap }} ô.</span></p>
       <p v-else-if="!pop.capped" class="mu">{{ pop.gain ? "Xây Cứ Điểm ở đây đưa "+pop.gain+" ô giàu gần hơn." : "Xây Cứ Điểm ở đây không đưa ô giàu nào gần hơn." }}</p>
+      <p v-if="pop.near && !pop.capped" class="mu">Ô này trong vùng 6 ô quanh thành, nơi quân đã đi nhanh sẵn. Cứ Điểm ở đây chủ yếu để nối tuyến và hồi máu.</p>
       <p v-if="pop.capped" class="warn">Đã đủ số Cứ Điểm.</p><button v-else class="go" @click="buildFort">Xây Cứ Điểm ở đây</button></template>
      <template v-if="pop.dig"><button @click="digHere">Gợi ý đường tới đây</button>
       <label class="row tight">Cách địch ít nhất <input type="number" min="0" max="6" v-model="digBuffer" style="width:72px"> ô</label></template></section>

@@ -352,3 +352,21 @@ def test_forts_view_passes_own_buildings(tmp_path):
     cfg = RuntimeConfig(distinct_id="x", log_dir=tmp_path)
     cfg.forts_path.write_text(json.dumps({"own_buildings": [[575, 115, 4]]}), encoding="utf-8")
     assert read_forts_view(cfg)["own_buildings"] == [[575, 115, 4]]
+
+
+def test_the_border_of_a_small_territory_may_carry_a_fort(tmp_path):
+    """Everything within 6 cells of the city used to be shut out, the border included while the
+    land is small (user 2026-12-29). The city block and built-on cells stay out."""
+    main = 100 * 600 + 100
+    block = {main, main + 1, main + 600, main + 601}
+    farm, border = main + 3, main + 5
+
+    def scan(actions, m, uid, map_width=600, focus=None):
+        return {"owned": block | {main + 2, farm, main + 4, border},
+                "cities": {main: 1, farm: 3}, "enemy_cells": set(), "enemy_cities": {},
+                "frontier": set()}
+    cfg, svc = _make(tmp_path, scan=scan, max_count_fn=lambda bid: 3)
+    svc.tick(_state(land_count=8, main=main))
+    d = json.loads(cfg.forts_path.read_text(encoding="utf-8"))
+    assert d["fort_zone"] == [[102, 100], [104, 100], [105, 100]]
+    assert d["recommendations"] == []          # allowed, but the agent does not suggest it

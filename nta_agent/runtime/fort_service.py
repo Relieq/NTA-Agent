@@ -22,7 +22,7 @@ FORT_BUILD_ID = 2102  # Cứ Điểm
 
 class FortService:
     def __init__(self, cfg, actions, on_event=None, scan=None,
-                 max_count_fn=None, world=None, pending=None, map_width=600, radius=6,
+                 max_count_fn=None, world=None, pending=None, map_width=600, radius=0,
                  rescan_every_s: float = 180.0, approach_radius: int = 8, clock=None):
         self.cfg = cfg
         self.actions = actions
@@ -34,6 +34,9 @@ class FortService:
         self._pending = pending or (list)    # forts the player queued
         self._max_count_fn = max_count_fn
         self.map_width = map_width
+        # 0 = any empty cell of ours may carry a fort: the game asks no more, and leaving out
+        # the 6 cells around the city also shut out the border while the land is small (user
+        # 2026-12-29). The suggestions keep their own spacing (``fort_value.SPACING``).
         self.radius = radius
         # Rescan on a landCount change OR every rescan_every_s: threat detection must
         # never go blind while territory is static (the 2026-09-23 capital siege went
