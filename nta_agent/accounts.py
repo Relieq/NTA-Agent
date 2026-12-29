@@ -94,18 +94,30 @@ def get(account_id: str) -> Account:
     raise UnknownAccount(account_id)
 
 
+def _read(path: Path) -> dict:
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _chat_name(folder: Path) -> str:
+    """The name on our own latest chat message: for data saved before state.json had it."""
+    channels = _read(folder / "talk.json").get("channels")
+    mine = [m for c in (channels if isinstance(channels, list) else []) if isinstance(c, dict)
+            for m in c.get("msgs") or [] if isinstance(m, dict) and m.get("mine") and m.get("name")]
+    return str(max(mine, key=lambda m: str(m.get("uid") or ""))["name"]) if mine else ""
+
+
 def who(account_id: str, run_dir: Path | None = None) -> dict:
     """``{name, uid}`` to show: the player's own name for it, else the one in the game (known
     once its agent has logged in), else a number."""
     ids = [a.id for a in load()]
-    a = get(account_id)
-    try:
-        seen = json.loads(((run_dir or paths.run_dir(a.id)) / "state.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        seen = {}
-    if not isinstance(seen, dict):
-        seen = {}
-    return {"name": a.name or str(seen.get("nickname") or "") or f"Tài khoản {ids.index(a.id) + 1}",
+    a, folder = get(account_id), run_dir or paths.run_dir(account_id)
+    seen = _read(folder / "state.json")
+    return {"name": a.name or str(seen.get("nickname") or "") or _chat_name(folder)
+            or f"Tài khoản {ids.index(a.id) + 1}",
             "uid": str(seen.get("uid") or "")}
 
 

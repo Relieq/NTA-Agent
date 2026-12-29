@@ -29,6 +29,7 @@ export default {
    if(name==="restart") setTimeout(function wait(){ fetch("/api/app").then(r=>r.ok?location.reload():0)
     .catch(()=>setTimeout(wait,1000)); },2500); }
   const accounts=computed(()=>(live.accounts&&live.accounts.accounts)||[]);
+  const label=(a)=>a.name+(a.uid ? " (UID "+a.uid+")" : "");
   const all=()=>accounts.value.length>1 ? " của mọi tài khoản" : "";
   // what is wrong with the accounts that are not on the screen
   const others=computed(()=>accounts.value.filter(a=>a.id!==account && a.trouble));
@@ -38,12 +39,13 @@ export default {
   const doing=computed(()=>live.status.engine==="RUNNING" ? busyText(live.act&&live.act.busy, live.now) : "");
   const link=computed(()=>{ const h=live.health; if(!h || !alive()) return "";
    return h.degraded ? "Mất kết nối, đang thử lại" : "Kết nối tốt"+(h.recover_count ? ", đã phục hồi "+h.recover_count+" lần" : ""); });
-  return { live, alive, busy, err, open, bye, dark, flip, act, app, engine, fresh, doing, link, NAME, COLOR, account, showAccount, accounts, all, others, TROUBLE };
+  return { live, alive, busy, err, open, bye, dark, flip, act, app, engine, fresh, doing, link, NAME, COLOR, account, showAccount, accounts, label, all, others, TROUBLE };
  },
  template:`<header class="top">
   <div class="wrap topbar row apart" :class="{full:active==='territory'}">
    <div class="row" style="gap:6px 20px"><span class="brand">NTA Agent</span>
-    <select v-if="accounts.length>1" aria-label="Tài khoản" :value="account" @change="showAccount($event.target.value)" style="width:auto;max-width:260px"><option v-for="a in accounts" :key="a.id" :value="a.id" :title="a.uid ? 'UID '+a.uid : ''">{{ a.name }}: {{ (NAME[a.engine]||a.engine).toLowerCase() }}</option></select>
+    <select v-if="accounts.length>1" aria-label="Tài khoản" :value="account" @change="showAccount($event.target.value)" style="width:auto;max-width:380px"><option v-for="a in accounts" :key="a.id" :value="a.id">{{ label(a) }}{{ a.id===account ? "" : ", "+(NAME[a.engine]||a.engine).toLowerCase() }}</option></select>
+    <b v-else-if="accounts.length">{{ label(accounts[0]) }}</b>
     <button v-for="a in others" :key="'t'+a.id" class="sm bad" @click="showAccount(a.id)">{{ a.name }}: {{ TROUBLE[a.trouble]||"cần xem" }}</button>
     <span class="row tight"><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" :fill="COLOR[engine]"/></svg><b>{{ NAME[engine]||engine }}</b></span>
     <span v-if="doing">{{ doing }}</span>
