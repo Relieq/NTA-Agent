@@ -505,6 +505,14 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
                 _prev_res = _r.reserve_source
                 _r.reserve_source = lambda h=_prev_res: {"cereal": int(
                     ((h() if h else None) or {}).get("cereal", 0) or 0) + _revive_hold()}
+    _chests = next((r for r in _rules if getattr(r, "name", "") == "claim_treasures"), None)
+    for _r in _rules:   # storage is raised as a last resort, while chests go to waste
+        if getattr(_r, "name", "") == "build_order" and _chests is not None:
+            from nta_agent.runtime import world_random as _wr_relief
+            _r.bags_full_source = _chests.bags_full
+            _r.pawn_cost_source = lambda: _wr_relief.load_pawn_costs(cfg.world_random_path)
+            _r.cereal_wanted_source = lambda: sum(
+                int(getattr(x, "cereal_need", 0) or 0) for x in (_revive, _composer) if x)
     _forge_rule = next((r for r in _rules if getattr(r, "name", "") == "forge"), None)
     if _forge_rule is not None:
         for _r in _rules:

@@ -22,7 +22,7 @@ def _army(*chests, uid="A", pawns=9):
 
 
 def _split(army, have):
-    claim, hold = split([army], have, CAPS, lambda _id: 3)
+    claim, hold, _ = split([army], have, CAPS, lambda _id: 3)
     return [c.uid for c in claim], [c.uid for c in hold]
 
 

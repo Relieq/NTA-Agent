@@ -69,9 +69,10 @@ def waste(chest: Chest, have: dict, caps: dict) -> float:
                for k, n in chest.basic.items()) / total
 
 
-def split(armies, have: dict, caps: dict, bag_cap) -> tuple[list[Chest], list[Chest]]:
-    """``(claim, hold)`` over the opened chests. ``have``/``caps`` per basic resource;
-    ``bag_cap(pawn_id)`` = places in that soldier's bag. Unopened chests are in neither."""
+def split(armies, have: dict, caps: dict, bag_cap) -> tuple[list[Chest], list[Chest], int]:
+    """``(claim, hold, forced)`` over the opened chests. ``have``/``caps`` per basic resource;
+    ``bag_cap(pawn_id)`` = places in that soldier's bag. Unopened chests are in neither.
+    ``forced`` = chests claimed at a loss because the bags were nearly full."""
     have = dict(have)
     chests = chests_of(armies)
     hold = [c for c in chests if c.opened]
@@ -88,6 +89,7 @@ def split(armies, have: dict, caps: dict, bag_cap) -> tuple[list[Chest], list[Ch
 
     while hold and waste(best(hold), have, caps) <= MAX_WASTE:
         take(best(hold))
+    forced = 0
     for a in armies or []:
         uid = str(a.get("uid"))
         places = sum(int(bag_cap(p.get("id")) or 0) for p in a.get("pawns") or [])
@@ -98,4 +100,5 @@ def split(armies, have: dict, caps: dict, bag_cap) -> tuple[list[Chest], list[Ch
                 break
             take(best(pool))
             carried -= 1
-    return claim, hold
+            forced += 1
+    return claim, hold, forced
