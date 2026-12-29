@@ -313,3 +313,15 @@ def test_in_queue_block_holds_until_that_building_changes_level_or_time_passes()
     rule2.act(act)
     t[0] += 1801                                     # safety net: retry after hold_s
     assert rule2.applies(st2, act) is True
+
+
+def test_main_hall_waits_for_its_cells_and_goes_as_soon_as_they_are_there():
+    # level 16 asks for 100 cells (live 2026-12-29: refused at 98, then left for long)
+    st = _state([Building(id=2001, lv=15, uid="m", index=109726)])
+    cells = [98]
+    rule = BuildOrder(sequence=[2001], config=GameConfig.load(), cells_source=lambda: cells[0])
+    assert rule.applies(st, Acts()) is False
+    cells[0] = 100
+    assert rule.applies(st, Acts()) is True
+    cells[0] = None                                        # unknown: let the server say
+    assert rule.applies(st, Acts()) is True

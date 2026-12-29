@@ -185,3 +185,13 @@ def test_direct_leveling_leaves_an_army_another_owner_holds_alone():
     rule = Leveling(profile=_prof())
     rule.excluded_source = lambda: {"F1"}
     assert rule.applies(_state(), acts) is False
+
+
+def test_nothing_is_sent_to_a_full_drill_ground():
+    acts = FakeActions([_army("F1", [("a", 3)])])
+    st = _state()
+    row = {"index": MAIN, "needTime": 1000}
+    st.raw = {"player": {"pawnLevelingQueues": [{**row, "puid": f"x{i}"} for i in range(6)]}}
+    assert Leveling(profile=_prof()).applies(st, acts) is False
+    st.raw["player"]["pawnLevelingQueues"].pop()
+    assert Leveling(profile=_prof()).applies(st, acts) is True

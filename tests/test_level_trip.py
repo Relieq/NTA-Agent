@@ -150,3 +150,23 @@ def test_the_trip_waits_for_the_match_price_not_the_tables():
     acts = TripActions([_army("A", [("p3", 3)])])
     assert rule.applies(_rich(cereal=1000), acts) is False
     assert events[-1][1]["need"]["lương"] == 1644 and acts.calls == []
+
+
+def test_trip_waits_while_the_drill_ground_is_full():
+    trip = LevelTrip()
+    trip.start("A", 7, 300, 1800)
+    events = []
+    rule = _rule(trip, events)
+    a = _army("A", [(f"p{i}", 2) for i in range(7)])
+    acts = TripActions([a])
+    for _ in range(9):                                     # the state never shows the queue
+        rule._cooldown = 0
+        if rule.applies(_rich(), acts):
+            rule.act(acts)
+    assert len(acts.calls) == 6 and trip.active() is not None
+    first = acts.calls[0][2]
+    next(p for p in a["pawns"] if p["uid"] == first)["lv"] = 3   # one is done
+    rule._cooldown = 0
+    assert rule.applies(_rich(), acts) is True
+    rule.act(acts)
+    assert len(acts.calls) == 7 and len({c[2] for c in acts.calls}) == 7
