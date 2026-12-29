@@ -12,6 +12,7 @@ can take the rich ones may be busy for long, and the territory must not stand st
 from __future__ import annotations
 
 import json
+from collections import Counter
 from pathlib import Path
 
 REFILL = 50      # stamina given back each day
@@ -78,5 +79,16 @@ def keep_for_refill(cells, stamina: int, refill: int = REFILL) -> tuple[set, dic
         kept.add(c["index"])
         if c["beatable"]:
             used += c["need"]
+    mine = [c for c in short if c["index"] in kept]
     return kept, {"stamina": max(0, stamina), "refill": refill, "cells": len(kept),
-                  "need": used, "free": free}
+                  "need": used, "free": free,
+                  "kinds": _kinds(c for c in mine if c["beatable"]),
+                  "hard_kinds": _kinds(c for c in mine if not c["beatable"])}
+
+
+def _kinds(cells) -> list[dict]:
+    """How many cells of each resource and level, for the dashboard."""
+    n = Counter((c.get("res") or "", int(c["lv"])) for c in cells)
+    order = {"cereal": 0, "timber": 1, "stone": 2}
+    return [{"res": r, "lv": lv, "n": k}
+            for (r, lv), k in sorted(n.items(), key=lambda x: (order.get(x[0][0], 9), -x[0][1]))]

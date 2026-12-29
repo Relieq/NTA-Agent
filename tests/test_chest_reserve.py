@@ -168,3 +168,14 @@ def test_poor_cells_wait_six_hours_a_day_at_most_also_over_a_restart(tmp_path):
         t += 600
     assert h.ask(True, t + 600) == 0
     assert h.ask(True, 1_000_000.0 + 86400) == HOLD_S      # the next day
+
+
+def test_summary_counts_each_kind_and_the_ones_we_cannot_take_apart():
+    def c(i, lv, res, ok=True):
+        return {"index": i, "lv": lv, "need": 2, "value": lv, "dist": i, "beatable": ok, "res": res}
+    _kept, info = keep_for_refill([c(1, 3, "stone"), c(2, 5, "timber"), c(3, 5, "timber"),
+                                   c(4, 4, "timber"), c(5, 5, "cereal", False)], 0)
+    assert info["kinds"] == [{"res": "timber", "lv": 5, "n": 2}, {"res": "timber", "lv": 4, "n": 1},
+                             {"res": "stone", "lv": 3, "n": 1}]
+    assert info["hard_kinds"] == [{"res": "cereal", "lv": 5, "n": 1}]
+    assert info["cells"] == 5

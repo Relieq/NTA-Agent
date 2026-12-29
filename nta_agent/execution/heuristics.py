@@ -1279,7 +1279,7 @@ class OccupyCell:
             keep_for_refill,
             rich_need,
         )
-        from nta_agent.execution.expansion import land_value
+        from nta_agent.execution.expansion import land_resource, land_value
         from nta_agent.execution.treasure_model import need_stamina
         cfg, now = self._config(), _time.time()
         if cfg is None or state.unlimited_stamina:
@@ -1298,6 +1298,7 @@ class OccupyCell:
             rows.append({"index": int(c.index), "lv": lv, "dist": dist,
                          "need": need_stamina(cfg, c.land_id, dist),
                          "value": land_value(cfg, c.land_id),
+                         "res": land_resource(cfg, c.land_id),
                          "beatable": can or now - at > 86400})
         kept, info = keep_for_refill(rows, self._stamina)
         need = rich_need(rows, self._stamina)
