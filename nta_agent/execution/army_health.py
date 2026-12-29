@@ -71,6 +71,21 @@ def leveling_pawn_uids(state, now: float | None = None) -> set[str]:
     return uids
 
 
+def leveling_wait_s(state, now: float | None = None) -> float:
+    """Seconds until the city's leveling queue is empty: a pawn queued now starts then."""
+    import time as _time
+    player = (getattr(state, "raw", None) or {}).get("player") or {}
+    now = _time.time() if now is None else now
+    end = float(player.get("_pawnLevelingQueuesAt") or now)
+    first = True
+    for item in player.get("pawnLevelingQueues") or []:
+        if isinstance(item, dict) and item.get("puid"):
+            left = item.get("surplusTime") if first else None
+            end += int(left or item.get("needTime") or 0) / 1000
+            first = False
+    return max(0.0, end - now)
+
+
 def army_is_wounded(army: dict) -> bool:
     for p in army.get("pawns") or []:
         cur, mx = _hp(p)

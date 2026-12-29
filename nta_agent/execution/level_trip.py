@@ -74,6 +74,7 @@ class LevelTrip:
     ratio: float = 3.0             # the stay must be >= ratio x the march home
     max_session_s: object = None   # optional cap on a stay (None = the books decide)
     slack_s: float = 1800.0        # a trip older than march + stay + this ends anyway
+    max_wait_s: float = 300.0      # others still in the queue when it gets home: at most this
     clock: object = None
     cost_source: object = None     # () -> {pawn_id: base cost} of this match
     _state: object = None
@@ -138,9 +139,12 @@ class LevelTrip:
         except Exception:
             return {}
 
-    def propose(self, members, target_lv, rows, books, travel_s, cereal=None):
+    def propose(self, members, target_lv, rows, books, travel_s, cereal=None, queue_s=0.0):
         """(army, pawns, stay_s, march_s) for the best army to send home, or None.
-        ``travel_s(army)`` = seconds of its march home."""
+        ``travel_s(army)`` = seconds of its march home, ``queue_s`` = seconds until the
+        leveling queue is empty: it takes one pawn at a time, so an army that comes home
+        before then only stands there (live 2026-12-29: Đội 1 went for one pawn, 23 min,
+        and would have been away for an hour behind four pawns of Đội 4)."""
         best = None
         for a in members:
             if int(a.get("state", 0) or 0) != 0:
@@ -155,9 +159,12 @@ class LevelTrip:
                 march = float("inf")         # no route home known: don't send it
             if secs < self.ratio * march:
                 continue                     # not worth the walk
+            wait = max(0.0, float(queue_s or 0) - march)
+            if wait > self.max_wait_s:
+                continue                     # later, when the queue is nearly done
             key = (len(pawns), secs)
             if best is None or key > best[0]:
-                best = (key, (a, pawns, secs, march))
+                best = (key, (a, pawns, secs + wait, march))
         return best[1] if best else None
 
 

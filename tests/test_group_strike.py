@@ -191,7 +191,7 @@ class _Trip:
     def uids(self):
         return {self._active["uid"]} if self._active else set()
 
-    def propose(self, members, target, rows, books, travel_s, cereal=None):
+    def propose(self, members, target, rows, books, travel_s, cereal=None, queue_s=0.0):
         self.seen = [a["uid"] for a in members]
         return self.prop
 
@@ -414,3 +414,17 @@ def test_line_ups_skip_twins_and_keep_a_forced_order():
     assert sorted(names("auto")) == [["a", "b", "h", "s"], ["h", "s", "a", "b"]]
     five = [{**_army(str(i), 1), "pawns": [{"id": 3305, "lv": i}]} for i in range(5)]
     assert len(lineup_orders(five)) == 12
+
+
+def test_a_cell_set_aside_is_looked_at_again_when_an_army_comes_back():
+    ev = []
+    r = _rule(ev)
+    r._dig_stage = lambda cell, members, *_: RICH - 1
+    g = [_army("g1", RICH - 1), _army("g2", RICH - 2), _army("g3", RICH - 3)]
+
+    def strike(armies):
+        return r._group_strike(_cands(), _plans_for(armies), _predict, Acts(armies), STATE, set())
+    assert strike(g[:2]) is None and RICH in r._group_skip       # two are not enough
+    r._group_eval.clear()
+    assert strike(g[:2]) is None and not r._group_eval           # the same two: not computed again
+    assert strike(g) == "gather"                                 # the third is back: at once

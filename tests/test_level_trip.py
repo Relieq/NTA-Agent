@@ -170,3 +170,23 @@ def test_trip_waits_while_the_drill_ground_is_full():
     assert rule.applies(_rich(), acts) is True
     rule.act(acts)
     assert len(acts.calls) == 7 and len({c[2] for c in acts.calls}) == 7
+
+
+def test_no_trip_while_others_still_fill_the_leveling_queue():
+    from types import SimpleNamespace
+
+    from nta_agent.execution.army_health import leveling_wait_s
+    a = {"uid": "A", "state": 0, "pawns": [{"uid": "p", "id": 3101, "lv": 2}]}
+    t = LevelTrip()
+
+    def go(queue_s, march=60):
+        return t.propose([a], 3, ROWS, 10, lambda _a: march, queue_s=queue_s)
+    alone = go(0)
+    assert alone is not None
+    assert go(3500) is None                          # an hour behind the others
+    assert go(200)[2] == alone[2] + 140              # a short wait is part of the stay
+    assert go(50)[2] == alone[2]                     # empty by the time it gets home
+    q = [{"puid": "x", "surplusTime": 100_000, "needTime": 900_000}, {"puid": "y", "needTime": 600_000}]
+    st = SimpleNamespace(raw={"player": {"pawnLevelingQueues": q, "_pawnLevelingQueuesAt": 1000.0}})
+    assert leveling_wait_s(st, 1000.0) == 700 and leveling_wait_s(st, 1400.0) == 300
+    assert leveling_wait_s(st, 9999.0) == 0 and leveling_wait_s(SimpleNamespace(raw={}), 5.0) == 0
