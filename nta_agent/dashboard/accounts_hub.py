@@ -67,7 +67,8 @@ class AccountHub:
             trouble = ("crashed" if engine == "CRASHED" else
                        al["level"] if al.get("level") in ("captured", "danger") and engine == "RUNNING"
                        else block or "")
-            rows.append({"id": a.id, "name": a.name or a.id, "android_user": a.android_user,
+            rows.append({"id": a.id, **accounts.who(a.id, s.cfg.log_dir), "custom": bool(a.name),
+                         "profile": a.profile, "android_user": a.android_user,
                          "engine": engine, "trouble": trouble})
         return {"accounts": rows, "job": dict(self._job),
                 "found": [{"android_user": p.user, "name": p.name, "logged_in": p.logged_in}
@@ -80,8 +81,8 @@ class AccountHub:
         p = self._found.get(int(android_user))
         if p is None or not p.logged_in or not p.user:
             raise ValueError("chưa tìm thấy tài khoản này, hãy bấm Tìm tài khoản")
-        acc = accounts.Account(accounts.id_for(p.user), p.user, p.name or f"Hồ sơ {p.user}",
-                               p.distinct_id)
+        acc = accounts.Account(accounts.id_for(p.user), p.user, "", p.distinct_id,
+                               p.name or str(p.user))
         accounts.put(acc)
         with self._lock:
             self._slots.pop(acc.id, None)

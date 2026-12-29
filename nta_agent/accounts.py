@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from nta_agent import paths
@@ -31,8 +31,9 @@ class UnknownAccount(KeyError):
 class Account:
     id: str
     android_user: int = 0
-    name: str = ""
+    name: str = ""            # only what the player typed; see who() for what is shown
     distinct_id: str = ""     # main keeps its own in settings.json
+    profile: str = ""         # name of the Android profile
 
     @property
     def is_main(self) -> bool:
@@ -57,7 +58,10 @@ def _parse(row) -> Account | None:
     aid = str(row.get("id") or "")
     if aid != id_for(user):
         return None
-    return Account(aid, user, str(row.get("name") or "")[:30], str(row.get("distinct_id") or ""))
+    name, profile = str(row.get("name") or "")[:30], row.get("profile")
+    if profile is None:       # 0.7.0 kept the profile's name as the account's
+        name, profile = ("", name) if user else ("" if name == "Tài khoản 1" else name, "")
+    return Account(aid, user, name, str(row.get("distinct_id") or ""), str(profile)[:30])
 
 
 def load() -> list[Account]:
@@ -66,7 +70,7 @@ def load() -> list[Account]:
         rows = json.loads(_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         rows = []
-    found: dict[str, Account] = {MAIN: Account(MAIN, 0, "Tài khoản 1")}
+    found: dict[str, Account] = {MAIN: Account(MAIN)}
     for row in rows if isinstance(rows, list) else []:
         a = _parse(row)
         if a is not None:
@@ -90,6 +94,21 @@ def get(account_id: str) -> Account:
     raise UnknownAccount(account_id)
 
 
+def who(account_id: str, run_dir: Path | None = None) -> dict:
+    """``{name, uid}`` to show: the player's own name for it, else the one in the game (known
+    once its agent has logged in), else a number."""
+    ids = [a.id for a in load()]
+    a = get(account_id)
+    try:
+        seen = json.loads(((run_dir or paths.run_dir(a.id)) / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        seen = {}
+    if not isinstance(seen, dict):
+        seen = {}
+    return {"name": a.name or str(seen.get("nickname") or "") or f"Tài khoản {ids.index(a.id) + 1}",
+            "uid": str(seen.get("uid") or "")}
+
+
 def put(account: Account) -> None:
     """Add an account or replace the one with the same id."""
     if account.id != id_for(account.android_user):
@@ -103,11 +122,10 @@ def put(account: Account) -> None:
 
 
 def rename(account_id: str, name: str) -> Account:
+    """An empty name goes back to the one in the game."""
     name = re.sub(r"\s+", " ", str(name or "")).strip()[:30]
-    if not name:
-        raise ValueError("tên không được để trống")
     a = get(account_id)
-    a = Account(a.id, a.android_user, name, a.distinct_id)
+    a = replace(a, name=name)
     put(a)
     return a
 

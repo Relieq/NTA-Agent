@@ -68,13 +68,32 @@ def test_rename_and_remove(data):
     accounts.put(TK2)
     assert accounts.rename("u10", "  Làng   Phụ ").name == "Làng Phụ"
     assert accounts.get("u10").distinct_id == "did-2"
-    with pytest.raises(ValueError):
-        accounts.rename("u10", " ")
+    assert accounts.rename("u10", " ").name == ""             # back to the name in the game
     accounts.remove("u10")
     with pytest.raises(accounts.UnknownAccount):
         accounts.get("u10")
     with pytest.raises(ValueError):
         accounts.remove("main")
+
+
+def test_shown_name_is_the_players_then_the_games_then_a_number(data):
+    accounts.put(accounts.Account("u10", 10, "", "did-2", "TK2"))
+    assert accounts.who("main") == {"name": "Tài khoản 1", "uid": ""}
+    assert accounts.who("u10") == {"name": "Tài khoản 2", "uid": ""}
+    run = data / "accounts/u10/run"
+    run.mkdir(parents=True)
+    (run / "state.json").write_text('{"uid": "123", "nickname": "Làng"}', encoding="utf-8")
+    assert accounts.who("u10") == {"name": "Làng", "uid": "123"}
+    accounts.rename("u10", "Phụ")
+    assert accounts.who("u10")["name"] == "Phụ" and accounts.get("u10").profile == "TK2"
+
+
+def test_list_of_0_7_0_gives_the_profile_its_name_back(data):
+    (data / "_accounts.json").write_text(json.dumps([
+        {"id": "main", "android_user": 0, "name": "Tài khoản 1", "distinct_id": ""},
+        {"id": "u10", "android_user": 10, "name": "TK2", "distinct_id": "d"}]), encoding="utf-8")
+    main, two = accounts.load()
+    assert (main.name, two.name, two.profile) == ("", "", "TK2")
 
 
 # ---- the lock ------------------------------------------------------------------- #
