@@ -51,6 +51,9 @@ def _reset_match_files(cfg) -> None:
                  "pending_renames_path"):
         if p(name) is not None:
             _drop(getattr(cfg, name))
+    for name in ("pending_cities_path", "held_builds_path"):
+        if p(name) is not None:
+            _write_json(getattr(cfg, name), [])
     if p("brain_advice_path") is not None:
         _write_json(cfg.brain_advice_path, [])
     if p("composition_status_path") is not None:

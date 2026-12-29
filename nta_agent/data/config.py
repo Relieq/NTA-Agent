@@ -94,16 +94,22 @@ class GameConfig:
 
     # ---- buildings ------------------------------------------------------- #
     def build_upgrade(self, build_id: int, level: int) -> BuildUpgrade | None:
-        """Cost/time/effects to reach ``level`` for a building (buildAttr row)."""
-        row = self.table("buildAttr").get(build_id * 1000 + level)
-        if not row:
+        """Cost/time to reach ``level`` and the effects it brings; None past the last level.
+
+        A buildAttr row holds the price of LEAVING its level (engine BuildObj: ``upCost`` is
+        the up_cost of the current level's row; a new building pays row 0), and the effects
+        the level itself has."""
+        rows = self.table("buildAttr")
+        reached = rows.get(build_id * 1000 + level)
+        if not reached:
             return None
+        row = rows.get(build_id * 1000 + level - 1) or reached
         return BuildUpgrade(
             build_id=build_id,
             level=level,
             cost=parse_cost(row.get("up_cost", "")),
             time=int(row.get("bt_time", 0) or 0),
-            effects=parse_effects(row.get("effects", "")),
+            effects=parse_effects(reached.get("effects", "")),
             prep_cond=str(row.get("prep_cond", "")),
         )
 

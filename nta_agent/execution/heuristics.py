@@ -178,6 +178,63 @@ class FortBuild:
 
 
 
+@dataclass
+class ResourceBuild:
+    """Build the farms / sawmills / quarries the player ordered on the map (``city_queue``).
+
+    Forts go first. One still asking for a building level waits (``BuildOrder`` raises that
+    level); one short of resources waits while ``BuildOrder`` spends nothing else."""
+    name: str = "resource_build"
+    fail_cooldown: int = 24
+    config: object = None
+    pending_source: object = None   # callable -> [{"index", "id"}]
+    forts_source: object = None     # callable -> queued fort cells
+    remove_fn: object = None        # callable(index)
+    changed_fn: object = None       # callable(): the map changed, look again
+    on_event: object = None
+    _cooldown: int = 0
+    _pending: object = None
+
+    def applies(self, state: GameState, actions: Actions) -> bool:
+        if self._cooldown > 0:
+            self._cooldown -= 1
+            return False
+        rows = list(self.pending_source() or []) if self.pending_source else []
+        if not rows or not self.config or (self.forts_source and list(self.forts_source() or [])):
+            return False
+        from nta_agent.data.config import parse_cost
+        from nta_agent.execution.build_planner import _affordable
+        from nta_agent.execution.resource_city import missing
+        self._pending = next(
+            (r for r in rows if not missing(self.config, r["id"], state.builds)
+             and _affordable(parse_cost((self.config.table("city").get(r["id"]) or {})
+                                        .get("bt_cost", "")), state)), None)
+        return self._pending is not None
+
+    def act(self, actions: Actions) -> None:
+        r, self._pending = self._pending, None
+        if r is None:
+            return
+        kind, detail = "city_building", dict(r)
+        try:
+            actions.create_city(r["index"], r["id"])
+        except Exception as e:
+            ecode = str(e).split("ecode.")[-1][:6] if "ecode." in str(e) else ""
+            if not ecode:
+                raise                   # the connection, not the order: it stays queued
+            if ecode != "500041":       # 500041 "Đang xây": already on its way
+                self._cooldown = self.fail_cooldown
+                if ecode in ("500012", "500033"):   # resources / levels not there yet
+                    return
+                kind, detail = "city_refused", {**r, "ecode": ecode}
+        if self.remove_fn is not None:
+            self.remove_fn(r["index"])
+        if self.changed_fn is not None:
+            self.changed_fn()
+        if self.on_event:
+            self.on_event(kind, detail)
+
+
 def _army_pawn_cap(state) -> int:
     """Pawns per army right now (main-city effect 63; 9 when unknown) — issue #83."""
     from nta_agent.execution import caps as _caps
@@ -218,6 +275,8 @@ class BuildOrder:
     profile: object = None   # tactics profile: build.order / build.skip
     pending_forts_source: object = None  # callable -> queued fort cells (yield to them)
     craft_pending_source: object = None  # callable -> Forge.craft_waiting (yield to them)
+    cities_source: object = None  # callable -> [{"index", "id"}] resource buildings ordered
+    held_source: object = None    # callable -> building ids whose construction was cancelled
     queue_cooldown: int = 24  # back off when the build queue is busy (~2min)
     on_event: object = None   # on_event(kind, detail): rejected builds are reported (#82)
     _pending: object = None  # BuildAction chosen in applies()
@@ -286,13 +345,11 @@ class BuildOrder:
         # A queued Cứ Điểm has priority over normal construction: yield so its
         # resources aren't spent on other buildings first. Resumes once the queue
         # is empty (the fort was built or dropped).
-        if self.pending_forts_source is not None:
-            try:
-                if list(self.pending_forts_source() or []):
-                    self._stage = "fort"
-                    return False
-            except Exception:
-                pass
+        cfg = self._cfg()
+        asked = self._ordered(state, cfg)
+        if asked["fort"] or asked["city"]:
+            self._stage = "fort" if asked["fort"] else "city"
+            return False
         # An unlocked equip waiting to be CRAFTED for want of timber/stone/cereal has
         # priority too: builds spent those first and the craft never happened (live
         # 2026-09-27). Crafts are cheap (~300 each), so this is a short yield — and ONLY
@@ -306,7 +363,6 @@ class BuildOrder:
                     return False
             except Exception:
                 pass
-        cfg = self._cfg()
         if not cfg:
             return False
         # The build queue holds concurrent build/upgrade tasks; when it is full the
@@ -339,14 +395,64 @@ class BuildOrder:
             self._inq = {i: v for i, v in self._inq.items()
                          if now < v[1] and levels(i) == v[0]}
         seq, skip = self._plan_order(state, cfg)
-        self._pending = next_build_action(state, cfg, seq, self._blocked, skip=skip,
-                                          room_type=state.room_type)
+        blocked = self._refused(state)
+        self._pending = None
+        for bid in asked["levels"]:     # what an ordered building still needs comes first
+            if bid not in self._inq:
+                self._pending = next_build_action(state, cfg, [bid], blocked,
+                                                  room_type=state.room_type)
+            if self._pending is not None:
+                break
+        if self._pending is None:
+            self._pending = next_build_action(state, cfg, seq, blocked, skip=skip,
+                                              room_type=state.room_type)
         self._stage = f"build:{self._pending.build_id}" if self._pending is not None else ""
         if self._pending is None:
             self._pending = self._relief(state, cfg, actions, seq, skip)
         self._city = state.main_city_index
         self._state_ref = state
         return self._pending is not None
+
+    def _ordered(self, state, cfg) -> dict:
+        """What the player ordered on the map: ``fort`` / ``city`` = one only waits for its
+        resources (construction yields), ``levels`` = building ids to raise first because an
+        order asks for them, or because the warehouse can't hold its price."""
+        def read(source):
+            try:
+                return list(source() or []) if source is not None else []
+            except Exception:
+                return []
+        from nta_agent.data.config import parse_cost
+        from nta_agent.execution.build_planner import MAIN_HALL_ID, WAREHOUSE_BUILD
+        from nta_agent.execution.resource_city import missing
+        from nta_agent.runtime.fort_service import FORT_BUILD_ID
+        rows = [("fort", FORT_BUILD_ID) for _ in read(self.pending_forts_source)]
+        rows += [("city", r["id"]) for r in read(self.cities_source)]
+        out = {"fort": False, "city": False, "levels": []}
+        main_lv = max((b.lv for b in state.builds if b.id == MAIN_HALL_ID), default=0)
+        for kind, bid in rows:
+            need = missing(cfg, bid, state.builds) if cfg and kind == "city" else {}
+            cost = (cfg.table("city").get(bid) or {}).get("bt_cost", "") if cfg and need == {} else ""
+            cap = state.warehouse_cap or 0
+            if cap and any(n > cap for n in parse_cost(cost).values()):
+                store = max((b.lv for b in state.builds if b.id == WAREHOUSE_BUILD), default=0)
+                need = {WAREHOUSE_BUILD: store + 1}
+            if not need:
+                out[kind] = True
+                continue
+            if any(lv > main_lv for lv in need.values()):
+                need = {MAIN_HALL_ID: 0, **need}    # nothing grows past the main hall
+            out["levels"] += [i for i in need if i not in out["levels"]]
+        return out
+
+    def _refused(self, state) -> set:
+        """Steps not to take: refused by the server, or cancelled by the player."""
+        try:
+            held = set(self.held_source() or ()) if self.held_source is not None else set()
+        except Exception:
+            held = set()
+        return (self._blocked | {("construct", i) for i in held}
+                | {(b.uid, b.lv + 1) for b in state.builds if b.id in held})
 
     def _plan_order(self, state, cfg) -> tuple[list, list]:
         """The order to build in and what to leave out. A storage that already stands is
@@ -377,7 +483,7 @@ class BuildOrder:
             if not armies:
                 armies.append(actions.get_player_armys() or [])
             return armies[0]
-        return assess(state, cfg, seq, skip, self._blocked,
+        return assess(state, cfg, seq, skip, self._refused(state),
                       cereal_spend=lambda: self._cereal_spend(state, cfg, owned),
                       cereal_wanted=self._cereal_price(state, cfg, owned))
 
@@ -4816,7 +4922,8 @@ class RuleEngine:
 
     @classmethod
     def default(cls, profile: object = None) -> RuleEngine:
-        return cls(rules=[CollectCityOutput(), FortBuild(), BuildOrder(profile=profile),
+        return cls(rules=[CollectCityOutput(), FortBuild(), ResourceBuild(),
+                          BuildOrder(profile=profile),
                           Recruit(profile=profile),
                           ArmyComposer(profile=profile),
                           HealRouting(),

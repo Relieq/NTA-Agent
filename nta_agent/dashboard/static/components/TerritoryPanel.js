@@ -2,6 +2,7 @@ import { getJSON, postJSON } from "../api.js";
 import { live, landOf, alive, refresh } from "../live.js";
 import { TerrMap, MW, near4 } from "../map.js";
 import { cell, xy, dur, num, list, doing, whyCell } from "../words.js";
+import { offer, counts, waiting, stoppable, cityName } from "../cityview.js";
 import MapLegend from "./MapLegend.js";
 const { ref, reactive, computed, watch, onMounted, onUnmounted } = window.Vue;
 const DIG_STATE={previewing:"Đang tính đường", preview:"Xem trước, chờ bạn xác nhận", active:"Đang dig",
@@ -14,7 +15,7 @@ const DIG_REASON={no_path:"Không có đường: bị chặn, hoặc mọi lối
 const ERR_WHY={terrain:"là địa hình không đi được", not_connected:"không nối liền với đất của bạn hoặc ô trước",
  taken:"là đất của người khác", enemy_near:"quá gần địch"};
 const DRAFT_STATE={evaluated:"Đã đánh giá, sửa tiếp hoặc xác nhận", forts_proposed:"Bấm ô trên đường để thêm hoặc bỏ Cứ Điểm", failed:"Không đánh giá được"};
-const RES_NAME={3:"ruộng",4:"xưởng gỗ",5:"mỏ đá"};
+const RES_NAME={3:"Nông Trại",4:"Xưởng Cưa",5:"Mỏ Đá"};
 const LAYERS=[["zone","Vùng 6 ô"],["hull","Bao lãnh địa"],["army","Quân"],["go","Hành quân"],["lv","Cấp ô"],["edge","Biên giới"],["site","Gợi ý Cứ Điểm"]];
 const read=(k,d)=>{ try{ return JSON.parse(localStorage.getItem(k)) ?? d; }catch(e){ return d; } };
 const keep=(k,v)=>{ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
@@ -57,12 +58,13 @@ export default {
    const d={ main:s.main_city_index||0, own:f.owned_cells||[], enemy:f.enemy_cells||[], enemyCities:f.enemy_cities||[],
     ally:f.ally_cells||[], allyCities:f.ally_cities||[], frontier:f.frontier||[], sites:f.recommendations||[], forts:f.forts||[],
     res:(f.own_buildings||[]).filter(b=>b[2]>=3&&b[2]<=5),   // farms/mills/quarries, not forts
-    building:f.building||[], pending:f.pending||[], troops, marches, rally:act&&act.rally };
+    sitesRes:f.res_sites||[],
+    building:[...(f.building||[]),...(f.res_building||[])], pending:[...(f.pending||[]),...(f.res_pending||[])], troops, marches, rally:act&&act.rally };
    gain.clear(); (f.fort_zone||[]).forEach(([x,y],n)=>gain.set(y*MW+x, (f.fort_rich||[])[n]||0));
    kinds.clear(); const put=(x,y,t)=>{ const k=y*MW+x; if(!kinds.has(k)) kinds.set(k,t); };
    const mx=d.main%MW, my=Math.floor(d.main/MW); [[mx,my],[mx+1,my],[mx,my+1],[mx+1,my+1]].forEach(([x,y])=>put(x,y,"thành chính"));
    d.forts.forEach(([x,y])=>put(x,y,"Cứ Điểm")); d.res.forEach(([x,y,t])=>put(x,y,RES_NAME[t]));
-   d.building.forEach(b=>put(b.x,b.y,"Cứ Điểm đang xây")); d.pending.forEach(b=>put(b.x,b.y,"Cứ Điểm chờ xây"));
+   d.building.forEach(b=>put(b.x,b.y,cityName(b.id)+" đang xây")); d.pending.forEach(b=>put(b.x,b.y,cityName(b.id)+" chờ xây"));
    d.own.forEach(([x,y])=>put(x,y,"đã chiếm")); d.enemy.forEach(([x,y])=>put(x,y,"địch")); d.ally.forEach(([x,y])=>put(x,y,"đồng minh"));
    d.frontier.forEach(([x,y])=>put(x,y,"biên giới trống"));
    map.setData(d);
@@ -157,12 +159,22 @@ export default {
    if(r && r.cell===i){ const late=r.members.filter(m=>!m.arrived).map(m=>m.name); title="Agent đang nhắm ô này";
     why="Phải "+r.members.length+" đội cùng đánh mới sạch. "+(late.length ? "Đang đợi "+list(late)+"." : "Các đội đã tới đủ."); }
    else if(k==="biên giới trống" && act.value){ title="Vì sao chưa đánh"; why=whyCell(v,l,((live.profile||{}).occupy||{}).max_loss); }
-   return { at:cell(i), kind:[cap(k),landText(i)].filter(Boolean).join(", ")+".", armies:t ? t.armies : [], title, why, mark:markText(i),
-    near:cityGap(i)<=6, fort:gain.has(i), gain:gain.get(i), rank:sites.value.findIndex(s=>s.index===i)+1, site:sites.value.find(s=>s.index===i), capped:F.value.fort_cap>0 && F.value.fort_count>=F.value.fort_cap,
+   return { at:cell(i), res:offer(F.value,i,MW,(live.state||{}).builds,nm), stop:stoppable(F.value,i), kind:[cap(k),landText(i)].filter(Boolean).join(", ")+".", armies:t ? t.armies : [], title, why, mark:markText(i),
+    near:cityGap(i)<=6, fort:gain.has(i) && !stoppable(F.value,i), gain:gain.get(i), rank:sites.value.findIndex(s=>s.index===i)+1, site:sites.value.find(s=>s.index===i), capped:F.value.fort_cap>0 && F.value.fort_count>=F.value.fort_cap,
     dig:(k==="trống"||k==="biên giới trống") && !(l&&l.block) }; });
   async function buildFort(){ const i=sel.value, r=await postJSON("/api/forts/build",{index:i});
    said.value=(r&&r.ok) ? "Đã gửi lệnh xây Cứ Điểm tại "+cell(i)+"." : ((r&&r.error)||"Không gửi được lệnh"); sel.value=null; refresh.forts();
    setTimeout(()=>{ said.value=""; },6000); }
+  // farm / sawmill / quarry, and stopping whatever is being built on the map
+  const nm=(id)=>((live.profile||{}).names||{})[String(id)]||"Công trình "+id;
+  const resCounts=computed(()=>counts(F.value)), sure=ref(null);
+  watch(sel,()=>{ sure.value=null; });
+  const waitText=(r)=>waiting(F.value,r,(live.state||{}).builds,nm);
+  function say(t){ said.value=t; setTimeout(()=>{ if(said.value===t) said.value=""; },6000); refresh.forts(); }
+  async function orderRes(o){ const i=sel.value, r=await postJSON("/api/city/build",{index:i});
+   say(r&&r.ok ? o.name+" tại "+cell(i)+" đã vào hàng chờ." : ((r&&r.error)||"Không gửi được lệnh")); if(r&&r.ok) sel.value=null; }
+  async function stopCity(){ const i=sel.value, r=await postJSON("/api/city/cancel",{index:i});
+   say(r&&r.ok ? (r.sent ? "Đã gửi lệnh hủy xây tại " : "Đã bỏ khỏi hàng chờ: ")+cell(i)+"." : ((r&&r.error)||"Không gửi được lệnh")); if(r&&r.ok) sel.value=null; }
   const fortLeft=(b)=>{ const s=(b.surplus_s||0)-(live.now-(F.value.scanned_at||live.now)); return s>0 ? "còn "+dur(s) : "sắp xong"; };
   const draftErrors=computed(()=>(dig.value.draft&&dig.value.draft.errors)||[]);
   const markCount=computed(()=>Object.keys(marks.value).length);
@@ -171,7 +183,7 @@ export default {
   onUnmounted(()=>{ clearInterval(timer); map.detach(); });
   return { canvas, map, sel, layers, LAYERS, legend, said, dig, digMsg, drawing, route, routeDirty, hint, digBuffer, markCount, clearMarks,
    digHere, startDraw, stopDraw, undoCell, clearRoute, evaluateRoute, editSuggestion, confirmPath, digConfirm, digCancel, digDismiss,
-   digReplan, cancelDraft, draftErrors, onDown, onMove, onUp, onLeave, F, rally, rallyLand, mates, teams, goTeam, goCell, pop, buildFort,
+   digReplan, cancelDraft, draftErrors, onDown, onMove, onUp, onLeave, F, rally, rallyLand, mates, teams, goTeam, goCell, pop, buildFort, resCounts, sure, waitText, orderRes, stopCity, cityName,
    fortLeft, sites, min, levels, goSite, DIG_STATE, DIG_REASON, ERR_WHY, DRAFT_STATE, xy, dur, num };
  },
  template:`<div class="col" style="gap:14px">
@@ -197,6 +209,12 @@ export default {
       <p v-else-if="!pop.capped" class="mu">{{ pop.gain ? "Xây Cứ Điểm ở đây đưa "+pop.gain+" ô giàu gần hơn." : "Xây Cứ Điểm ở đây không đưa ô giàu nào gần hơn." }}</p>
       <p v-if="pop.near && !pop.capped" class="mu">Ô này trong vùng 6 ô quanh thành, nơi quân đã đi nhanh sẵn. Cứ Điểm ở đây chủ yếu để nối tuyến và hồi máu.</p>
       <p v-if="pop.capped" class="warn">Đã đủ số Cứ Điểm.</p><button v-else class="go" @click="buildFort">Xây Cứ Điểm ở đây</button></template>
+     <template v-if="pop.res"><p><b>{{ pop.res.name }}</b><br><span class="mu">{{ pop.res.gain }}. Tốn {{ pop.res.cost }}. Đã dùng {{ pop.res.used }} trên {{ pop.res.cap }} suất.</span></p>
+      <p v-if="pop.res.need.length && !pop.res.full" class="warn">Còn thiếu {{ pop.res.need.join(", ") }}. Vẫn đặt xây được, agent sẽ nâng trước.</p>
+      <p v-if="pop.res.full" class="warn">Đã đủ số {{ pop.res.name }}.</p><button v-else @click="orderRes(pop.res)">Xây {{ pop.res.name }} ở đây</button></template>
+     <template v-if="pop.stop"><button v-if="!pop.stop.running" @click="stopCity">Bỏ {{ pop.stop.name }} khỏi hàng chờ</button>
+      <button v-else-if="!sure" class="no" @click="sure=true">Hủy xây {{ pop.stop.name }}</button>
+      <template v-else><p class="warn">Hủy xây {{ pop.stop.name }}? Game không trả lại chi phí.</p><div class="row tight"><button class="no" @click="stopCity">Hủy xây</button><button @click="sure=null">Giữ lại</button></div></template></template>
      <template v-if="pop.dig"><button @click="digHere">Gợi ý đường tới đây</button>
       <label class="row tight">Cách địch ít nhất <input type="number" min="0" max="6" v-model="digBuffer" style="width:72px"> ô</label></template></section>
     <section v-if="drawing || route.length || dig.draft || markCount" class="pn act col digcard" style="gap:10px">
@@ -245,6 +263,11 @@ export default {
       <button v-for="(p,n) in sites" :key="p.index" class="bare li" @click="goSite(p)" style="display:flex;gap:12px;border-top:1px solid var(--border);border-radius:0;padding:7px 0;align-items:baseline">
        <b>{{ n+1 }}</b><b style="flex:0 0 84px;white-space:nowrap">{{ xy([p.x,p.y]) }}</b><span style="flex:1;min-width:0;font-weight:400">Hướng {{ p.side }}, {{ (p.rich||[]).length }} ô giàu gần hơn {{ min(p.nearer) }} ô</span></button>
       <p class="mu" style="margin-top:8px">Ô giàu là ô cấp 3 trở lên mà lãnh thổ có thể lan tới trong 6 lớp ô nữa. Mỗi hướng gợi ý một ô.</p></template>
-     <p v-else class="mu" style="margin-top:10px">Chưa có hướng nào đủ đất giàu để đáng một Cứ Điểm mới. Bấm vào ô của bạn ngoài vùng 6 ô nếu vẫn muốn xây.</p></section>
+     <p v-else class="mu" style="margin-top:10px">Chưa có hướng nào đủ đất giàu để đáng một Cứ Điểm mới. Bấm vào ô trống của bạn nếu vẫn muốn xây.</p></section>
+    <section v-if="resCounts.length" class="pn"><h2 style="margin-bottom:4px">Công trình tài nguyên</h2>
+     <div v-for="k in resCounts" :key="k.id" class="li row apart" style="padding:7px 0"><span>{{ k.name }}</span><span class="mu">{{ k.text }}</span></div>
+     <button v-for="b in (F.res_building||[])" :key="b.index" class="bare li" @click="goCell([b.x,b.y]);sel=b.index" style="padding:7px 0">{{ cityName(b.id) }} {{ xy([b.x,b.y]) }}: <span class="mu">đang xây, {{ fortLeft(b) }}</span></button>
+     <button v-for="b in (F.res_pending||[])" :key="b.index" class="bare li" @click="goCell([b.x,b.y]);sel=b.index" style="padding:7px 0">{{ cityName(b.id) }} {{ xy([b.x,b.y]) }}: <span class="mu">{{ waitText(b) }}</span></button>
+     <p class="mu" style="margin-top:8px">Bấm ô ruộng, rừng hoặc đá từ cấp 2 của bạn để xây.</p></section>
    </div></div></div>`
 };

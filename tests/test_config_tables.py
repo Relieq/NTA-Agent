@@ -20,12 +20,16 @@ _HAS_CONFIG = (GameConfig().config_dir / "buildAttr.json").exists()
 
 
 @pytest.mark.skipif(not _HAS_CONFIG, reason="config tables not extracted")
-def test_build_upgrade_main_hall_lv1():
+def test_build_upgrade_is_priced_by_the_level_it_leaves():
     gc = GameConfig.load()
-    up = gc.build_upgrade(2001, 1)  # main hall -> lv1
-    assert up is not None
-    assert up.cost == {"timber": 178, "stone": 178}
-    assert up.time == 20   # 4.5.2 cut it from 60 s
+    up = gc.build_upgrade(2001, 2)
+    assert up.cost == {"timber": 178, "stone": 178}   # row 2001001
+    assert (63, 5) in up.effects                      # what level 2 itself gives
+    # live build queues 2026-12: main hall -> 16 took 8660 s, barracks -> 10 took 1800 s
+    assert gc.build_upgrade(2001, 16).time == 8660
+    assert gc.build_upgrade(2004, 10).time == 1800
+    assert gc.build_upgrade(2016, 1).cost == {"timber": 154, "stone": 126}   # a new one: row 0
+    assert gc.build_upgrade(2001, 20).cost and gc.build_upgrade(2001, 21) is None
 
 
 @pytest.mark.skipif(not _HAS_CONFIG, reason="config tables not extracted")

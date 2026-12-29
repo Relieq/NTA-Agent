@@ -87,6 +87,14 @@ class RuntimeConfig:
         return self.log_dir / "pending_forts.json"
 
     @property
+    def pending_cities_path(self) -> Path:
+        return self.log_dir / "pending_buildings.json"   # farms / sawmills / quarries ordered
+
+    @property
+    def held_builds_path(self) -> Path:
+        return self.log_dir / "held_builds.json"   # building ids the player cancelled
+
+    @property
     def errors_path(self) -> Path:
         return self.log_dir / "errors.jsonl"
 

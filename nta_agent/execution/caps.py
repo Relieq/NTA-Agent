@@ -57,6 +57,24 @@ def next_cap_level(config, lv: int, cap: int, max_lv: int = 30) -> tuple[int, in
     return None
 
 
+CITY_COUNT_EFFECT = 31      # CEffect.CITY_COUNT_LIMIT: more forts / resource buildings
+
+
+def policy_effect(state, config, typ: int) -> int:
+    """Value of the adopted policy with effect ``typ`` (engine ``getPlayerPolicyEffect``: the
+    same policy in several slots stacks its level); 0 when none is adopted."""
+    player = (getattr(state, "raw", None) or {}).get("player") or {}
+    ids = [int(s.get("id") or 0) for s in (player.get("policySlots") or {}).values()
+           if isinstance(s, dict)]
+    rows = config.table("policy")
+    for pid in ids:
+        row = rows.get(pid) or {}
+        if pid and int(row.get("type") or 0) == int(typ):
+            vals = [int(float(v)) for v in str(row.get("value") or "0").split(",")]
+            return vals[min(ids.count(pid), len(vals)) - 1]
+    return 0
+
+
 ARMY_COUNT_EFFECT = 11
 DEFAULT_ARMY_COUNT = 4  # engine updateArmyMaxCount fallback
 

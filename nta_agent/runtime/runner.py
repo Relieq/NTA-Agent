@@ -165,6 +165,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     from nta_agent.runtime.fort_service import FortService
     forts = FortService(cfg, agent.actions, on_event=on_event,
                         pending=lambda: _fort_queue.load(cfg.pending_forts_path))
+    if service is not None:
+        service.map_changed = forts.rescan
     # free extras: lucky wheel, free gold / war token, newbie pack days (never buys anything)
     from nta_agent.runtime.free_rewards import FreeRewards
     free_rewards = FreeRewards(agent.actions, cfg.free_rewards_path, on_event=on_event)
@@ -423,6 +425,14 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
             rule.pending_source = lambda: fort_queue.load(cfg.pending_forts_path)
             rule.remove_fn = lambda i: fort_queue.remove(cfg.pending_forts_path, i)
             rule.on_event = log.append
+        elif getattr(rule, "name", "") == "resource_build":
+            from nta_agent.runtime import city_queue as _cq
+            rule.config = config
+            rule.pending_source = lambda: _cq.load(cfg.pending_cities_path)
+            rule.forts_source = lambda: _fort_queue.load(cfg.pending_forts_path)
+            rule.remove_fn = lambda i: _cq.remove(cfg.pending_cities_path, i)
+            rule.changed_fn = forts.rescan
+            rule.on_event = log.append
         elif getattr(rule, "name", "") == "forge":
             from nta_agent.runtime import forge_targets as _ft
             rule.on_event = log.append
@@ -432,8 +442,11 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
             from nta_agent.runtime import world_random as _wrm
             rule.pools_source = lambda: _wrm.load(cfg.world_random_path)
         elif getattr(rule, "name", "") == "build_order":
+            from nta_agent.runtime import city_queue as _cq
             from nta_agent.runtime import fort_queue as _fq
             rule.pending_forts_source = lambda: _fq.load(cfg.pending_forts_path)
+            rule.cities_source = lambda: _cq.load(cfg.pending_cities_path)
+            rule.held_source = lambda: _cq.held(cfg.held_builds_path)
             rule.on_event = log.append   # build_rejected (#82)
     # who may touch which army: one priority list (chat > dig > composer > buffers > spares > ...)
     from nta_agent.execution.claims import ArmyClaims

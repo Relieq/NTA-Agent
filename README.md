@@ -102,6 +102,13 @@ bạn hoặc ô kề đất đồng minh; kéo ngược để xoá; Shift hoặc
 Nút *Gợi ý đường tới đây* (bấm một ô bất kỳ) vẫn có: agent gợi ý một đường để bạn **✏ Sửa** rồi mới xác nhận.
 Mô phỏng dùng nhóm đội farm theo thứ tự đã lưu (thẻ đánh giá ghi rõ nhóm đã dùng) và mô phỏng lại ở mỗi lần đánh giá.
 
+**🌾 Công trình tài nguyên:** ô của bạn xây được thì có ký hiệu và cấp ô (L3 = lương cấp 3, G = gỗ, Đ = đá). Bấm ô
+để xây **Nông Trại**, **Xưởng Cưa** hoặc **Mỏ Đá**. Thiếu tài nguyên thì agent để dành rồi xây; thiếu cấp Kho hay
+Kho Lương thì agent nâng trước.
+
+**✖ Hủy xây:** hủy Cứ Điểm và công trình tài nguyên bằng cách bấm ô đang xây, hủy công trình trong thành ở trang Xây
+dựng. Agent không tự xây lại công trình trong thành bạn đã hủy cho tới khi bạn bấm **Cho nâng lại**.
+
 ### 🎁 Nhiệm vụ và phần thưởng miễn phí
 Agent tự nhận thưởng **nhiệm vụ hướng dẫn** khi đạt (kể cả loại game tự tính tiến độ như chọn chính sách, rèn
 trang bị, cấp kiến trúc) và thử lại các nhiệm vụ còn mở mỗi 5 phút. Ngoài ra nó tự nhận, **chỉ nhận chứ không mua

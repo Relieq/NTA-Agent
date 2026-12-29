@@ -64,8 +64,8 @@ def _cap_for(state: GameState, resource: str) -> int:
     return (state.granary_cap if resource == "cereal" else state.warehouse_cap) or 0
 
 
-def capped_storage_upgrade(state: GameState, config: GameConfig,
-                           skip: set | None = None) -> BuildAction | None:
+def capped_storage_upgrade(state: GameState, config: GameConfig, skip: set | None = None,
+                           blocked: set | None = None) -> BuildAction | None:
     """If a wanted upgrade's cost exceeds what the store can hold, upgrade the
     store first (user rule 2026-09-18: cap < required → must raise the cap, else
     you can never save enough). Returns the storage upgrade or None.
@@ -93,7 +93,7 @@ def capped_storage_upgrade(state: GameState, config: GameConfig,
                 continue
             sid = GRANARY_BUILD if res == "cereal" else WAREHOUSE_BUILD
             store = next((x for x in state.builds if x.id == sid), None)
-            if store is None:
+            if store is None or (store.uid, store.lv + 1) in (blocked or ()):
                 continue
             su = config.build_upgrade(sid, store.lv + 1)
             if su is None or not _affordable(su.cost, state):
@@ -226,7 +226,7 @@ def next_build_action(
                 return BuildAction(kind="construct", build_id=build_id, up=up1)
 
     # Raise a storage cap that would otherwise block a wanted upgrade forever.
-    storage = capped_storage_upgrade(state, config, skip)
+    storage = capped_storage_upgrade(state, config, skip, blocked)
     if storage is not None and storage.build.uid not in queued_uids:
         return storage
 

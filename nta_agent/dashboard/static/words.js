@@ -1,3 +1,4 @@
+import { cityName } from "./cityview.js";
 // How the agent's data is said in words. Pure functions, no state of their own.
 export const xy = (p) => (p && p.length ? "(" + p[0] + ", " + p[1] + ")" : "(?)");
 export const cell = (i, mw = 600) => xy([i % mw, Math.floor(i / mw)]);
@@ -109,6 +110,9 @@ const EVENTS = {
  chests_held: (d) => [REST, "Giữ lại " + d.count + " rương chưa nhận vì kho sắp tràn, nhận khi có chỗ hoặc khi túi lính sắp đầy"],
  forge: () => [MAKE, "Bắt đầu chế một món trang bị"],
  build_rejected: (d) => [MAKE, "Game từ chối xây công trình " + d.build_id + code(d)],
+ city_building: (d) => [MAKE, "Bắt đầu xây " + cityName(d.id) + " tại " + cell(d.index)],
+ decision_error: (d) => [ERR, "Lệnh của bạn không thực hiện được: " + (d.reason || d.error || "")],
+ city_refused: (d) => [MAKE, "Game từ chối xây " + cityName(d.id) + " tại " + cell(d.index) + code(d) + ", đã bỏ khỏi hàng chờ"],
  fort_wait: (d) => [MAKE, "Cứ Điểm " + cell(d.index) + " chờ tài nguyên"],
  threat_alert: (d) => [WARN, d.count + " điểm địch chạm biên" + (d.inside_count ? ", " + d.inside_count + " đã lọt vào trong" : "") + ", gần nhất " + d.nearest_dist + " ô"],
  incoming_attack: (d) => [WARN, "Quân " + (d.army || "địch") + " đang tới " + (d.target_is_main ? "thành chính" : "ô " + xy(d.target_xy)) + ", còn " + dur(d.eta_s)],

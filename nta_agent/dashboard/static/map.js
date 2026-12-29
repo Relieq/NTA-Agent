@@ -98,6 +98,8 @@ export class TerrMap {
   if (L.lv) each(d.frontier, (x, y) => { const l = this.landOf(x, y); if (!l || !l.lv) return;
    if (l.lv >= 3) { box(x, y, "rgba(255,209,102,0.26)"); ring(x, y, "#ffd166", 1.5, 1.5); if (s >= 9) text(String(l.lv), x, y, Math.max(9, Math.min(15, s - 4)), "#ffd166", false, true); }
    else if (s >= 14) text(String(l.lv), x, y, Math.min(11, s - 5), "#8b949e"); });
+  // our own cells a farm (L), sawmill (G) or quarry (Đ) may stand on, with their level
+  if (L.lv && s >= 14) each(d.sitesRes || [], (x, y, p) => { const l = this.landOf(x, y); if (l && l.lv) text((s >= 20 ? { 2201: "L", 2202: "G", 2203: "Đ" }[p[2]] : "") + l.lv, x, y, Math.min(12, s - 5), "#fff", false, l.lv >= 3); });
   this.block.forEach((p) => box(p[0], p[1], "#3987e5"));
   if (L.hull && this.outline.length > 2) dash([6, 4], () => { c.strokeStyle = "#39d0d8"; c.lineWidth = 2; c.beginPath(); this.outline.forEach((p, i) => c[i ? "lineTo" : "moveTo"](X(p[0]), this.oy + (MW - 1 + p[1]) * s)); c.closePath(); c.stroke(); });
   if (L.zone) dash([4, 3], () => { c.strokeStyle = "#F5E900"; c.lineWidth = 1.5; c.beginPath(); Z.forEach(([x, y]) => { const a = X(x), b = Y(y), seg = (p, q, r, t) => { c.moveTo(p, q); c.lineTo(r, t); };
