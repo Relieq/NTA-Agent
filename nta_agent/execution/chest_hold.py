@@ -2,18 +2,21 @@
 
 RE (engine): opening a chest only REVEALS its rewards; the resources enter storage when it
 is CLAIMED, and what passes the cap is lost (client ``checkRewardFull`` warns about it). So
-every chest is opened, and one that would mostly overflow waits until storage has room —
-unless it also holds iron, books, scrolls or fixators: those are worth more than the
-overflow (user 2026-12-29).
+every chest is opened, and one waits in the bag while claiming it would fill storage past
+``FILL``: the bags are a second storehouse, and a full storage also stops production (user
+2026-12-29: nothing may be lost while there are places left). Chests that also hold iron,
+books, scrolls or fixators are claimed anyway: those are worth more than the overflow.
 Waiting is not free: a soldier carries ``pawnBase.bag_cap`` chests, a full bag loses the
-chests of the next cell. An army short of room therefore claims its least wasteful ones.
+chests of the next cell. An army short of room therefore claims its least wasteful ones —
+only then, and only while there is stamina left to win more chests.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-MAX_WASTE = 0.25     # claim while at most this share of the chest's basic resources is lost
-MIN_FREE_BAG = 1 / 3  # an army keeps this share of its bag places free for new chests
+FILL = 0.9           # chests fill storage up to this share; the rest is for production
+MIN_FREE_BAG = 1 / 3  # an army keeps at most this share of its bag places free for new chests
+CELL_CHESTS = 10     # the most one cell drops (landAttr, level 5)
 
 _BASIC = {1: "cereal", 2: "timber", 3: "stone"}  # CType; the rest has no storage cap
 
@@ -69,9 +72,24 @@ def waste(chest: Chest, have: dict, caps: dict) -> float:
                for k, n in chest.basic.items()) / total
 
 
-def split(armies, have: dict, caps: dict, bag_cap) -> tuple[list[Chest], list[Chest], int]:
+def fits(chest: Chest, have: dict, caps: dict) -> bool:
+    """Claimable without filling storage past ``FILL``."""
+    return chest.special or all(have.get(k, 0) + n <= caps[k] * FILL
+                                for k, n in chest.basic.items() if n)
+
+
+def free_places(places: int, together: int) -> float:
+    """Bag places an army needs for the next cell. The engine deals a cell's chests out over
+    the armies that took it, each at most twice the average (the rest goes to the next one)."""
+    return min(places * MIN_FREE_BAG, 2 * CELL_CHESTS / max(1, together))
+
+
+def split(armies, have: dict, caps: dict, bag_cap, *, more: bool = True,
+          together: dict | None = None) -> tuple[list[Chest], list[Chest], int]:
     """``(claim, hold, forced)`` over the opened chests. ``have``/``caps`` per basic resource;
     ``bag_cap(pawn_id)`` = places in that soldier's bag. Unopened chests are in neither.
+    ``more``: new chests can still be won (stamina left); without it no place is freed.
+    ``together``: cell index -> armies standing there, they fight as one group.
     ``forced`` = chests claimed at a loss because the bags were nearly full."""
     have = dict(have)
     chests = chests_of(armies)
@@ -84,21 +102,25 @@ def split(armies, have: dict, caps: dict, bag_cap) -> tuple[list[Chest], list[Ch
         for k, n in c.basic.items():
             have[k] = min(caps[k], have.get(k, 0) + n) if have.get(k, 0) < caps[k] else have[k]
 
-    def best(pool):  # least wasteful; the plain ones first, they need the room most
-        return min(pool, key=lambda c: (waste(c, have, caps), c.special))
+    def lost(c):  # least wasteful first
+        return waste(c, have, caps)
 
-    while hold and waste(best(hold), have, caps) <= MAX_WASTE:
-        take(best(hold))
+    # the plain ones first: they need the room, the special ones are claimed anyway
+    for c in sorted(hold, key=lambda c: (c.special, sum(c.basic.values()))):
+        if fits(c, have, caps):
+            take(c)
     forced = 0
-    for a in armies or []:
+    for a in (armies or []) if more else []:
         uid = str(a.get("uid"))
         places = sum(int(bag_cap(p.get("id")) or 0) for p in a.get("pawns") or [])
         carried = sum(1 for c in chests if c.auid == uid) - sum(1 for c in claim if c.auid == uid)
-        while places and places - carried < places * MIN_FREE_BAG:
+        need = free_places(places, (together or {}).get(int(a.get("index") or 0), 1))
+        while places and places - carried < need:
             pool = [c for c in hold if c.auid == uid]
             if not pool:
                 break
-            take(best(pool))
+            c = min(pool, key=lost)
+            forced += lost(c) > 0
+            take(c)
             carried -= 1
-            forced += 1
     return claim, hold, forced

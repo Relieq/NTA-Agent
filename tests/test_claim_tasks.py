@@ -340,7 +340,9 @@ def test_a_waiting_reward_is_claimed_as_soon_as_it_fits(monkeypatch):
     assert _ticks(rule, st, act) == []
     st.resources.timber = 9_300                # 300 timber + 1000 stone lost: still too much
     assert _ticks(rule, st, act) == []
-    st.resources.stone = 9_300                 # 600 of 3000 lost: under a quarter
+    st.resources.stone = 9_300                 # 600 of 3000 lost: still not
+    assert _ticks(rule, st, act) == []
+    st.resources.timber = st.resources.stone = 9_000
     assert _ticks(rule, st, act, 1) == [1]
 
 
