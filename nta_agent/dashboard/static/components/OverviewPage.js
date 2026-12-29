@@ -41,7 +41,7 @@ export default {
    return [["Vòng quay hôm nay",(w??"?")+" trên 10"],...FREE.map(([k,t])=>[t, !nx[k] ? "chưa rõ" : nx[k]<=live.now ? "tới lượt nhận" : "sau "+dur(nx[k]-live.now)]),
     ...DAY.flatMap(([k,name])=>{ const all=(S.value.tasks||[]).filter(t=>t.kind===k), full=all.filter(t=>t.done&&t.wait_until>live.now), wait=all.filter(t=>t.done&&!full.includes(t)), go=all.length-wait.length-full.length;
      return all.length ? [[name, [wait.length ? wait.length+" chờ nhận"+(wait.find(t=>t.why) ? " ("+wait.find(t=>t.why).why+")" : "") : "", full.length ? full.length+" đợi kho có chỗ, nhận muộn nhất sau "+dur(Math.min(...full.map(t=>t.wait_until))-live.now) : "", go ? go+" đang làm" : ""].filter(Boolean).join(", "), all.map(t=>t.text).filter(Boolean).join("; ")]] : []; })]; });
-  const saving=computed(()=>{ const c=S.value.chest_saving; return alive() && c && c.cells ? c : null; });
+  const saving=computed(()=>{ const c=S.value.chest_saving; return alive() && c && (c.cells||c.poor) ? c : null; });
   const justRejected=computed(()=>rejected.value.filter(r=>live.now-r.ts<3600).length);
   return { live, num, dur, R, SMALL, stocks, fullNames, rows, n, head, recent, threat, defend, queue, S, rewards, justRejected, saving };
  },
@@ -68,7 +68,8 @@ export default {
     <DecisionsPanel/>
     <section class="pn col" style="gap:12px"><h2>Cần để ý</h2>
      <div v-if="fullNames.length"><b class="warn">Kho {{ fullNames.join(" và kho ") }} đã đầy</b><br><span class="mu">Sản xuất thêm sẽ mất cho tới khi dùng bớt.</span></div>
-     <div v-if="saving"><b>Đang để dành {{ saving.cells }} ô giàu tài nguyên</b><br><span class="mu">Còn {{ saving.stamina }} thể lực, đánh bây giờ không được rương. Các ô này cần {{ saving.need }} thể lực, agent đánh khi thể lực hồi ({{ saving.refill }} mỗi ngày).<template v-if="saving.free"> {{ saving.free }} ô giàu còn lại vẫn được đánh.</template></span></div>
+     <div v-if="saving && saving.poor"><b>Ưu tiên ô giàu tài nguyên</b><br><span class="mu">Còn {{ saving.stamina }} thể lực, các ô giàu đánh được cần {{ saving.rich_need }}. Tạm ngưng {{ saving.poor }} ô cấp 1–2, lâu nhất {{ dur(saving.poor_left_s) }} nữa.</span></div>
+     <div v-if="saving && saving.cells"><b>Đang để dành {{ saving.cells }} ô giàu tài nguyên</b><br><span class="mu">Còn {{ saving.stamina }} thể lực, đánh bây giờ không được rương. Các ô này cần {{ saving.need }} thể lực, agent đánh khi thể lực hồi ({{ saving.refill }} mỗi ngày).<template v-if="saving.free"> {{ saving.free }} ô giàu còn lại vẫn được đánh.</template></span></div>
      <div v-if="threat.count"><b class="bad">{{ threat.inside_count ? threat.inside_count+" điểm địch đã lọt vào trong đất mình" : threat.count+" điểm địch chạm biên" }}</b><br>
       <span class="mu">{{ threat.count }} điểm chạm biên, gần thành nhất {{ threat.nearest_dist }} ô. Giữ biên đang {{ defend ? "bật" : "tắt" }}.</span></div>
      <div v-if="justRejected"><b class="warn">Game từ chối xây {{ justRejected }} lần trong 1 giờ qua</b><br><span class="mu">Xem lý do ở trang Xây dựng.</span></div>

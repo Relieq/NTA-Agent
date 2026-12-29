@@ -58,6 +58,7 @@ export function whyCell(v, land, max) {
  const at = " (dự đoán lúc " + clock(v.at) + ")", group = v.group_until ? " Cả nhóm cùng đánh cũng chưa sạch, sẽ xét lại lúc " + clock(v.group_until) + "." : "";
  if (v.why === "avoid") return "Ô có loại quái bạn đang chặn (mã " + v.monster + ")" + at + ".";
  if (v.why === "taken") return "Đội của bạn đang tới hoặc đang đánh ô này" + " (lúc " + clock(v.at) + ").";
+ if (v.why === "rich_first") return "Ô cấp thấp, đang chờ: thể lực để dành cho các ô giàu đánh được (lúc " + clock(v.at) + ").";
  if (v.why === "save") return "Ô giàu, đang để dành tới khi thể lực hồi: đánh lúc hết thể lực thì không được rương (lúc " + clock(v.at) + ").";
  if (v.why === "lose") return "Các đội đã thử đều thua" + at + "." + group;
  if (v.loss > (max || 0)) return "Đánh được nhưng mất khoảng " + Math.ceil(v.loss) + "% quân, mức cho phép là " + (max || 0) + "%" + at + "." + group;
@@ -106,6 +107,7 @@ const EVENTS = {
  leveling: () => [LEVEL, "Đưa một lính vào hàng nâng cấp"],
  forge_recast: (d) => [MAKE, "Rèn lại một món, tốn " + (d.free ? "0" : d.iron) + " sắt" + (d.fixator ? " và " + d.fixator + " máy cố định" : "")],
  storage_relief: (d) => [MAKE, "Nâng " + (d.build_id === 2002 ? "Kho Lương" : "Kho") + " lên cấp " + d.level + (d.need ? " vì lính cần " + num(d.need) + " lương một lượt, nhiều hơn sức chứa" : " vì kho và túi rương đều đầy, vài giờ tới sẽ mất khoảng " + num(d.lost) + " " + resName(d.resource))],
+ poor_wait: (d) => [REST, "Tạm ngưng đánh " + d.cells + " ô cấp 1–2: còn " + d.stamina + " thể lực, để cho các ô giàu cần " + d.need],
  rich_kept: (d) => [REST, "Để dành " + d.cells + " ô giàu tài nguyên tới khi thể lực hồi, vì đánh lúc này không được rương"],
  chests_held: (d) => [REST, "Giữ lại " + d.count + " rương chưa nhận để kho không bị đầy, nhận khi kho có chỗ hoặc khi túi lính sắp đầy"],
  forge: () => [MAKE, "Bắt đầu chế một món trang bị"],

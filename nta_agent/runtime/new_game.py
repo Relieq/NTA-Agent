@@ -49,7 +49,7 @@ def _reset_match_files(cfg) -> None:
         _drop(Path(sibling).with_name("pending_pawn_moves.json"))   # chat swaps / recruit jobs of old armies
     for name in ("dig_state_path", "dig_request_path", "buffers_path", "spare_advice_path",
                  "pending_renames_path", "heroes_path", "talk_read_path",
-                 "market_path", "task_hold_path"):
+                 "market_path", "task_hold_path", "poor_hold_path"):
         if p(name) is not None:
             _drop(getattr(cfg, name))
     for name in ("pending_cities_path", "held_builds_path"):

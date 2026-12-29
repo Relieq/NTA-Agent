@@ -463,6 +463,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
 
     _builder = next((r for r in _rules if getattr(r, "name", "") == "build_order"), None)
     _occupy_rule = next((r for r in _rules if getattr(r, "name", "") == "occupy_cell"), None)
+    if hasattr(_occupy_rule, "poor_hold_path"):
+        _occupy_rule.poor_hold_path = cfg.poor_hold_path
     _task_rule = next((r for r in _rules if getattr(r, "name", "") == "claim_tasks"), None)
     if _task_rule is not None:
         _task_rule.hold_path = cfg.task_hold_path

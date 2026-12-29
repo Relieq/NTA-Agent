@@ -700,6 +700,9 @@ class OccupyCell:
     _cells: object = None      # CellMemory: what the server said about the frontier cells
     _sim_fail: str = ""        # last reason the engine sim was skipped (diagnostic)
     chest_saving: object = None  # rich cells left for the next stamina refill (dashboard)
+    poor_hold_path: object = None  # file: how long the poor cells have waited today
+    _poor_hold: object = None      # PoorHold
+    _rich_first: bool = False      # the rich cells can use all the stamina: they come first
     _can: dict = field(default_factory=dict)    # cell -> (our forecasts could take it, when)
     _stamina: int = 0          # stamina on hand this sweep (a chest only drops if it covers the cost)
     _main: int = 0             # main city index this sweep (distance picks the landAttr row)
@@ -863,6 +866,9 @@ class OccupyCell:
                            loss_percent=0.0)[:-1]
             if mode in ("octopus", "hybrid"):   # richness-driven modes: take the lands whose chest we can pay
                 key = (0 if self._chest_pays(c, cfg) else 1,) + key
+            elif self._rich_first:              # not enough stamina for all: richest first here too
+                pays = self._chest_pays(c, cfg)
+                key = (0 if pays else 1, -land_value(cfg, c.land_id) if pays else 0) + key
             return key
 
         # The loss only breaks ties inside one head, so simulate head by head (best
@@ -1045,7 +1051,7 @@ class OccupyCell:
         cell, now = int(cell), _time.time()
         old = self.cell_verdicts.get(cell)
         rank = (why != "win", 1e9 if loss is None else loss)
-        if (old is not None and now - old["at"] < 60 and why not in ("avoid", "taken", "save")
+        if (old is not None and now - old["at"] < 60 and why not in ("avoid", "taken", "save", "rich_first")
                 and (old["why"] != "win", 1e9 if old.get("loss") is None else old["loss"]) <= rank):
             return
         row = {"why": why, "at": now}
@@ -1215,36 +1221,61 @@ class OccupyCell:
         return plan
 
     def _keep_rich(self, cands, state) -> set[int]:
-        """Rich cells to leave until stamina is back (``chest_reserve``); none in a free
-        match, where chests never cost stamina."""
+        """Cells to leave alone for the stamina's sake (``chest_reserve``): rich ones until
+        it is back, poor ones while the rich can use all of it. None in a free match, where
+        chests never cost stamina."""
         import time as _time
 
-        from nta_agent.execution.chest_reserve import RICH_LV, keep_for_refill
+        from nta_agent.execution.chest_reserve import (
+            RICH_LV,
+            PoorHold,
+            keep_for_refill,
+            rich_need,
+        )
         from nta_agent.execution.expansion import land_value
         from nta_agent.execution.treasure_model import need_stamina
         cfg, now = self._config(), _time.time()
+        self._rich_first = False
         if cfg is None or state.unlimited_stamina:
             self.chest_saving = None
             return set()
-        rows = []
+        rows, poor = [], []
         for c in cands:
             lv = self._land_lv(c)
-            if lv < RICH_LV:
-                continue
             dist = self._city_dist(c.index)
+            if lv < RICH_LV:
+                need = need_stamina(cfg, c.land_id, dist) if lv else 0
+                if need:
+                    poor.append((int(c.index), need))
+                continue
             can, at = self._can.get(int(c.index), (True, 0.0))
             rows.append({"index": int(c.index), "lv": lv, "dist": dist,
                          "need": need_stamina(cfg, c.land_id, dist),
                          "value": land_value(cfg, c.land_id),
                          "beatable": can or now - at > 86400})
         kept, info = keep_for_refill(rows, self._stamina)
+        need = rich_need(rows, self._stamina)
+        self._rich_first = need > 0 and need >= self._stamina
+        wait = {i for i, n in poor if need > 0 and self._stamina - need < n}
+        if self._poor_hold is None:
+            self._poor_hold = PoorHold(self.poor_hold_path)
+        left = self._poor_hold.ask(bool(wait), now)
+        if not left:
+            wait = set()
         was = bool((self.chest_saving or {}).get("cells"))
-        self.chest_saving = {**info, "at": now}
+        waited = bool((self.chest_saving or {}).get("poor"))
+        self.chest_saving = {**info, "at": now, "poor": len(wait), "poor_left_s": int(left),
+                             "rich_need": need}
+        if wait and not waited and self.on_event:
+            self.on_event("poor_wait", {"cells": len(wait), "stamina": self._stamina,
+                                        "need": need})
+        for i in wait:
+            self._note_verdict(i, why="rich_first")
         if kept and not was and self.on_event:
             self.on_event("rich_kept", info)
         for i in kept:
             self._note_verdict(i, why="save")
-        return kept
+        return kept | wait
 
     def _land_lv(self, cand) -> int:
         cfg = self._config()
