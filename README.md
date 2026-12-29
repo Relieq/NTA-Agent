@@ -92,6 +92,10 @@ máu và công, kỹ năng, thao lược. Bạn làm được hai việc mà kh�
 
 Tướng tử trận thì trang hiện giờ hồi, và báo khi hóa thân lại được. Agent không tự chọn tướng hay lính thay bạn.
 
+### 🎁 Thưởng nhiệm vụ
+Agent tự nhận thưởng nhiệm vụ. Phần thưởng chỉ có lương, gỗ, đá mà kho không đủ chỗ (mất hơn 1/4) thì đợi kho có chỗ,
+nhưng muộn nhất sau 1 giờ vẫn nhận để không chặn nhiệm vụ kế tiếp. Có sắt, sách hay vật phẩm khác thì nhận ngay.
+
 ### 💬 Trò chuyện
 Trang **Trò chuyện** có chat liên minh (cả kênh con), bạn bè và PM ngay trên dashboard, kèm số tin chưa đọc. Trả lời
 một tin hoặc mở PM mới bằng tên hay UID. Chỉ gửi đúng tin bạn gõ và bấm gửi: agent và bộ não không đọc hay gửi thay.

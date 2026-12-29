@@ -123,6 +123,10 @@ class RuntimeConfig:
         return self.log_dir / "talk_read.json"        # channel -> when the player last looked
 
     @property
+    def task_hold_path(self) -> Path:
+        return self.log_dir / "task_hold.json"        # since when a task reward waits for room
+
+    @property
     def mail_path(self) -> Path:
         return self.log_dir / "mail.json"               # agent -> dashboard: the game's mailbox
 
