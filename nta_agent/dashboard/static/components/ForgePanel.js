@@ -1,5 +1,6 @@
 import { getJSON, postJSON, usePolling } from "../api.js";
 import { dur, resName } from "../words.js";
+import { forgePlan, goalLines } from "../forgeplan.js";
 const { ref, computed } = window.Vue;
 // Recast (rèn lại) panel, compact: one summary row per equip (click to edit), a
 // filter bar (group + search, remembered), and an editor listing only the WISHED
@@ -74,7 +75,8 @@ export default {
    const n={...edit.value}; delete n[e.uid]; edit.value=n;
   }
   const missed=(e,key)=> (e.unmet||[]).includes(key);
-  const need=(e)=> e.exclusive ? 2 : 1;
+  const need=(e)=> goalLines(e, draft(e).wish.length);
+  const plan=(e)=> (e.recast_limit || bad(e).length || (e.exclusive && !e.pool_known)) ? null : forgePlan(e, draft(e));
   const status=(e)=>{
    if(!e.target) return {k:"none", t:"Chưa đặt mục tiêu", c:"mu"};
    if(e.met) return {k:"met", t:"Đã đạt", c:"good"};
@@ -117,7 +119,7 @@ export default {
    return g==="all"||(g==="excl"?e.exclusive:g==="common"?!e.exclusive:k===g); }).length;
   const toggle=(e)=>{ open.value={...open.value,[e.uid]:!open.value[e.uid]}; };
   return { v, news, badCount, curText, draft, save, remove, status, missed, msg, outOf, bad, smelted, help, filter, saveFilter,
-           GROUPS, shown, count, open, toggle, wished, addable, addWish, dropWish, randomLines, smeltLines, need };
+           GROUPS, shown, count, open, toggle, wished, addable, addWish, dropWish, randomLines, smeltLines, need, plan };
  },
  template:`<section class="pn"><div class="row apart"><h2>Rèn lại trang bị</h2><button class="sm" @click="help=!help" :aria-expanded="help">Agent rèn lại thế nào?</button></div>
   <p v-if="help" class="mu" style="margin-top:10px">Chọn các hiệu ứng mong muốn và mức tối thiểu. Agent dừng khi mọi dòng ngẫu nhiên của món (2 dòng với món chuyên dụng, 1 dòng với món thường) đều nằm trong danh sách và đạt mức. Món tăng 1% mỗi lần rèn và bị game giới hạn số lần (Giáp Minh Quang, Đao Bách Tích) thì đặt số lần rèn thay cho chỉ số. Dòng dung luyện cố định nên không tính. Với món chuyên dụng, dòng đạt mức đầu tiên được khóa, sau đó mỗi lần rèn dòng còn lại tốn máy cố định trong ngân sách của món. Không khôi phục được chỉ số cũ.</p>
@@ -147,5 +149,6 @@ export default {
      <div class="row end" style="padding-top:14px;gap:12px 20px"><label class="row tight">Ngân sách <input type="number" min="0" v-model="draft(e).budget" style="width:88px"> sắt</label>
       <label v-if="e.exclusive" class="row tight"><input type="number" min="0" v-model="draft(e).fixator_budget" style="width:80px"> máy cố định</label>
       <span class="mu">{{ e.next_free ? "Lần tới miễn phí" : "Mỗi lần "+(e.iron_cost||"?")+" sắt" }}<template v-if="e.exclusive && e.fixator_per_recast"> và {{ e.fixator_per_recast }} máy cố định</template></span></div>
+     <p v-if="plan(e)" role="status" class="note" :class="{bad:plan(e).kind==='blocked'||plan(e).times===0}">{{ plan(e).text }}</p>
      <div class="row"><button class="go" @click="save(e)" :disabled="e.recast_limit ? badCount(e) : (bad(e).length>0 || !draft(e).wish.length)">{{ e.target ? "Cập nhật mục tiêu" : "Rèn lại món này" }}</button><button v-if="e.target" @click="remove(e)">Bỏ mục tiêu này</button></div></div></div></div></section>`
 };
