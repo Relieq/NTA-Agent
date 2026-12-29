@@ -1012,10 +1012,15 @@ def _talk_seen(cfg) -> dict:
 
 def read_talk(cfg) -> dict:
     """Player chats + how many messages of each the player has not seen here."""
+    from nta_agent.runtime.talk_service import alliance_on
+    on = alliance_on(cfg)
     try:
         view = json.loads(Path(cfg.talk_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"channels": [], "unread": 0, "results": []}
+        return {"channels": [], "unread": 0, "results": [], "alliance_on": on}
+    view["alliance_on"] = on
+    if not on:                            # at once, also while the agent is stopped
+        view["channels"] = [c for c in view["channels"] if c["kind"] != "alli"]
     seen = _talk_seen(cfg)
     for c in view["channels"]:
         since = float(seen.get(c["id"]) or 0)
@@ -1031,6 +1036,11 @@ def read_talk(cfg) -> dict:
 def talk_order(cfg, what: str, body: dict, running: bool) -> dict:
     """The player opened a chat, wrote a message, or wants a private chat with someone."""
     from nta_agent.runtime.talk_service import check_text
+    if what == "alliance":
+        path = Path(cfg.talk_settings_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"alliance": body["on"] is True}), encoding="utf-8")
+        return {"ok": True}
     if what == "read":
         ch, view = str(body["channel"]), read_talk(cfg)
         c = next((c for c in view["channels"] if c["id"] == ch), None)
@@ -1874,7 +1884,7 @@ class Handler(BaseHTTPRequestHandler):
                 r = {"ok": False, "error": "yêu cầu không hợp lệ"}
             self._json(200 if r["ok"] else 400, r)
             return
-        if parsed.path in ("/api/talk/read", "/api/talk/send", "/api/talk/add"):
+        if parsed.path in ("/api/talk/read", "/api/talk/send", "/api/talk/add", "/api/talk/alliance"):
             body = self._body()
             if body is None:
                 return
