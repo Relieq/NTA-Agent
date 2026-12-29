@@ -188,6 +188,23 @@ def unmet_stats(equip: dict, target: dict, effect_row) -> list[str]:
     return [] if q >= float((target or {}).get("threshold", 1.0)) else ["quality"]
 
 
+def recast_limit(base: dict | None) -> int:
+    """How many recasts the game allows on this equip (``equipBase.reforge_count``), 0 = no
+    limit. The two that have one (6043 Giáp Minh Quang, 6044 Đao Bách Tích) do not reroll:
+    each recast ADDS 1% to one of their two numbers, so they are judged by count, not stats."""
+    return int((base or {}).get("reforge_count") or 0)
+
+
+def unmet_target(equip: dict, target: dict, base: dict | None, effect_row) -> list[str]:
+    """:func:`unmet_stats`, or for a count-limited equip ``["recasts"]`` until it was recast
+    ``target["recasts"]`` times (unset = the game's limit, which is never exceeded)."""
+    limit = recast_limit(base)
+    if not limit:
+        return unmet_stats(equip, target, effect_row)
+    goal = min(int((target or {}).get("recasts") or limit), limit)
+    return [] if int((equip or {}).get("recastCount") or 0) >= goal else ["recasts"]
+
+
 def target_met(equip: dict, target: dict, effect_row) -> bool:
     return not unmet_stats(equip, target, effect_row)
 
@@ -246,7 +263,7 @@ def next_recast(equips, base_of, effect_row, targets, resources, *, busy=False,
         pool = (pools or {}).get(eid) if excl else None
         if excl and not pool:
             continue  # no per-match pool known -> can not judge an exclusive equip
-        unmet = unmet_stats(e, cfg, effect_row)
+        unmet = unmet_target(e, cfg, base, effect_row)
         if not unmet:
             continue  # target reached -> keep this roll
         q = effect_quality(e, effect_row) or 0.0
@@ -328,11 +345,12 @@ def forge_view(equips, base_of, effect_row, targets, *, name_of=None, effect_tex
                              "value_range": list(parse_range(row.get("value", "")) or []),
                              "odds_range": list(parse_range(row.get("odds", "")) or [])})
         target = targets.get(uid)
-        unmet = unmet_stats(e, target, effect_row) if target else []
+        unmet = unmet_target(e, target, base, effect_row) if target else []
         rows.append({"uid": uid, "id": eid, "name": (name_of(eid) if name_of else None) or f"#{eid}",
                      "quality": None if q is None else round(q, 3),
                      "effects": effs, "possible": possible,
                      "recast_count": int(e.get("recastCount", 0) or 0),
+                     "recast_limit": recast_limit(base),
                      "next_free": bool(e.get("nextForgeFree")),
                      "iron_cost": int(parse_cost(base.get("forge_cost")).get("iron", 0)),
                      "target": target, "met": bool(target) and not unmet, "unmet": unmet,

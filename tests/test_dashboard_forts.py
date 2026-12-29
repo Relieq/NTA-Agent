@@ -111,6 +111,18 @@ def test_forge_mins_must_lie_within_the_rollable_range(tmp_path):
     assert set_forge_target(cfg, {"uid": "6019_3", "budget": 5, "mins": {"19.odds": 80}})["ok"]
 
 
+def test_count_limited_equip_takes_a_recast_count_not_stats(tmp_path):
+    from nta_agent.dashboard.server import read_forge_view, set_forge_target
+    cfg = RuntimeConfig(distinct_id="x", log_dir=tmp_path)
+    Path(cfg.forge_view_path).write_text(json.dumps({"equips": [
+        {"uid": "6043_5", "recast_limit": 50, "recast_count": 3}]}), encoding="utf-8")
+    assert set_forge_target(cfg, {"uid": "6043_5", "budget": 60, "recasts": 50})["ok"] is True
+    t = read_forge_view(cfg)["equips"][0]["target"]
+    assert t["recasts"] == 50 and t["budget"] == 60 and "mins" not in t
+    for n in (0, 51, "", None):
+        assert set_forge_target(cfg, {"uid": "6043_5", "budget": 60, "recasts": n})["ok"] is False
+
+
 def test_read_forts_view_passes_forts_under_construction(tmp_path):
     cfg = RuntimeConfig(distinct_id="x", log_dir=tmp_path)
     Path(cfg.forts_path).parent.mkdir(parents=True, exist_ok=True)

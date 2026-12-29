@@ -27,7 +27,8 @@ export default {
     const saved=(e.target&&e.target.mins)||{};
     const mins={}; Object.keys(saved).forEach(k=>{ mins[k]=String(saved[k]); });
     const wish=[...new Set(Object.keys(saved).map(typeOf))];
-    edit.value={...edit.value,[e.uid]:{budget: e.target ? e.target.budget : (e.iron_cost||1)*10,
+    edit.value={...edit.value,[e.uid]:{budget: e.target ? e.target.budget : (e.iron_cost||1)*(e.recast_limit ? Math.max(e.recast_limit-e.recast_count,0) : 10),
+     recasts: (e.target&&e.target.recasts)||e.recast_limit||0,
      fixator_budget: e.target ? (e.target.fixator_budget||0) : 0, wish, mins, add:""}};
    }
    return edit.value[e.uid];
@@ -52,9 +53,16 @@ export default {
   // a wish with no number set would never count as met -> must set at least one
   const empty=(e)=> wished(e).filter(p=>{ const m=draft(e).mins;
    return !(m[p.type+".value"]||"")&&!(m[p.type+".odds"]||""); }).map(p=>p.label);
+  // equips the game limits to N recasts (+1% each time): the goal is a count, not stats
+  const badCount=(e)=>{ const n=Number(draft(e).recasts); return !Number.isInteger(n) || n<1 || n>e.recast_limit; };
   const say=(t)=>{ msg.value=t; setTimeout(()=>{ msg.value=""; },4500); };
   async function save(e){
    const d=draft(e);
+   if(e.recast_limit){
+    if(badCount(e)) return say("Số lần rèn phải từ 1 đến "+e.recast_limit);
+    const r=await postJSON("/api/forge/target",{uid:e.uid,budget:Number(d.budget),recasts:Number(d.recasts)});
+    return say((r&&r.ok)? "Đã lưu số lần rèn cho "+e.name : ((r&&r.error)||"Lỗi"));
+   }
    if(bad(e).length) return say("Mức nằm ngoài khoảng roll được: "+bad(e).join(", "));
    if(empty(e).length) return say("Đặt ít nhất một mức cho: "+empty(e).join(", "));
    const mins={}; d.wish.forEach(t=>{ ["value","odds"].forEach(s=>{ const x=d.mins[t+"."+s]; if(x!==""&&x!=null) mins[t+"."+s]=x; }); });
@@ -108,11 +116,11 @@ export default {
   const count=(g)=> (v.value.equips||[]).filter(e=>{ const k=status(e).k;
    return g==="all"||(g==="excl"?e.exclusive:g==="common"?!e.exclusive:k===g); }).length;
   const toggle=(e)=>{ open.value={...open.value,[e.uid]:!open.value[e.uid]}; };
-  return { v, news, curText, draft, save, remove, status, missed, msg, outOf, bad, smelted, help, filter, saveFilter,
+  return { v, news, badCount, curText, draft, save, remove, status, missed, msg, outOf, bad, smelted, help, filter, saveFilter,
            GROUPS, shown, count, open, toggle, wished, addable, addWish, dropWish, randomLines, smeltLines, need };
  },
  template:`<section class="pn"><div class="row apart"><h2>Rèn lại trang bị</h2><button class="sm" @click="help=!help" :aria-expanded="help">Agent rèn lại thế nào?</button></div>
-  <p v-if="help" class="mu" style="margin-top:10px">Chọn các hiệu ứng mong muốn và mức tối thiểu. Agent dừng khi mọi dòng ngẫu nhiên của món (2 dòng với món chuyên dụng, 1 dòng với món thường) đều nằm trong danh sách và đạt mức. Dòng dung luyện cố định nên không tính. Với món chuyên dụng, dòng đạt mức đầu tiên được khóa, sau đó mỗi lần rèn dòng còn lại tốn máy cố định trong ngân sách của món. Không khôi phục được chỉ số cũ.</p>
+  <p v-if="help" class="mu" style="margin-top:10px">Chọn các hiệu ứng mong muốn và mức tối thiểu. Agent dừng khi mọi dòng ngẫu nhiên của món (2 dòng với món chuyên dụng, 1 dòng với món thường) đều nằm trong danh sách và đạt mức. Món tăng 1% mỗi lần rèn và bị game giới hạn số lần (Giáp Minh Quang, Đao Bách Tích) thì đặt số lần rèn thay cho chỉ số. Dòng dung luyện cố định nên không tính. Với món chuyên dụng, dòng đạt mức đầu tiên được khóa, sau đó mỗi lần rèn dòng còn lại tốn máy cố định trong ngân sách của món. Không khôi phục được chỉ số cũ.</p>
   <div v-for="t in news" :key="t" class="note" style="margin:14px 0 0">{{ t }}</div>
   <div class="row tight" style="margin-top:14px"><button v-for="g in GROUPS" :key="g[0]" class="sm" :class="{sel:filter.g===g[0]}" :aria-pressed="filter.g===g[0]" @click="filter.g=g[0];saveFilter()">{{ g[1] }} ({{ count(g[0]) }})</button>
    <input type="text" v-model="filter.q" @input="saveFilter()" placeholder="Tìm tên hoặc hiệu ứng" aria-label="Tìm trang bị" style="flex:1 1 180px;min-height:36px"></div>
@@ -125,16 +133,19 @@ export default {
      <div style="text-align:right"><button class="sm" @click="toggle(e)" :aria-expanded="!!open[e.uid]">{{ open[e.uid] ? "Đóng" : e.target ? "Sửa mục tiêu" : "Đặt mục tiêu" }}</button>
       <div v-if="e.target" class="mu">còn {{ e.target.budget }} sắt<template v-if="e.exclusive">, {{ e.target.fixator_budget||0 }} máy cố định</template></div></div></div>
     <div v-if="open[e.uid]" class="inset col" style="margin-top:12px">
-     <p><b>Dòng chỉ số mong muốn</b><br><span class="mu">Dừng khi đủ {{ need(e) }} dòng ngẫu nhiên nằm trong danh sách và đạt mức.<template v-if="e.exclusive && !e.pool_known"> Chưa lấy được danh sách hiệu ứng của trận này, agent tự lấy khi chạy.</template></span></p>
+     <template v-if="e.recast_limit"><p><b>Số lần rèn</b><br><span class="mu">Mỗi lần rèn cộng 1% vào một trong hai chỉ số, không bao giờ giảm. Agent dừng khi đủ số lần hoặc hết ngân sách.</span></p>
+      <div class="row end" style="padding-top:12px"><span class="mu" style="flex:0 0 180px">Đã rèn {{ e.recast_count }}/{{ e.recast_limit }} lần</span>
+       <label class="row" style="gap:6px">Rèn tới lần thứ <input type="number" min="1" :max="e.recast_limit" v-model="draft(e).recasts" :class="{off:badCount(e)}" style="width:104px;min-height:40px"></label></div></template>
+     <template v-else><p><b>Dòng chỉ số mong muốn</b><br><span class="mu">Dừng khi đủ {{ need(e) }} dòng ngẫu nhiên nằm trong danh sách và đạt mức.<template v-if="e.exclusive && !e.pool_known"> Chưa lấy được danh sách hiệu ứng của trận này, agent tự lấy khi chạy.</template></span></p>
      <div v-for="p in wished(e)" :key="p.type" class="end" style="padding-top:12px"><div>{{ p.label }}</div>
       <div class="row" style="margin-top:8px"><span class="mu" style="flex:0 0 180px">{{ curText(e,p) }}</span>
        <label v-if="p.value_range.length" class="row" style="gap:6px">Giá trị từ <input type="number" :min="p.value_range[0]" :max="p.value_range[1]" :placeholder="p.value_range.join('–')" v-model="draft(e).mins[p.type+'.value']" :class="{off:outOf(draft(e).mins[p.type+'.value'],p.value_range)}" style="width:104px;min-height:40px">{{ p.suffix }}<span v-if="missed(e,p.type+'.value')" class="bad">chưa đạt</span></label>
        <label v-if="p.odds_range.length" class="row" style="gap:6px">Tỉ lệ từ <input type="number" :min="p.odds_range[0]" :max="p.odds_range[1]" :placeholder="p.odds_range.join('–')" v-model="draft(e).mins[p.type+'.odds']" :class="{off:outOf(draft(e).mins[p.type+'.odds'],p.odds_range)}" style="width:104px;min-height:40px">%<span v-if="missed(e,p.type+'.odds')" class="bad">chưa đạt</span></label>
        <button class="sm" @click="dropWish(e,p.type)" :aria-label="'Bỏ '+p.label">Bỏ dòng này</button></div>
       <p class="mu" style="margin-top:4px" :class="{bad:bad(e).includes(p.label)}">Rèn ra được<template v-if="p.value_range.length"> giá trị {{ p.value_range.join(" đến ") }}{{ p.suffix }}</template><template v-if="p.odds_range.length">{{ p.value_range.length ? "," : "" }} tỉ lệ {{ p.odds_range.join(" đến ") }}%</template>.</p></div>
-     <label v-if="addable(e).length" class="col" style="gap:6px">Thêm hiệu ứng mong muốn<select v-model="draft(e).add" @change="addWish(e)" style="width:100%"><option value="">Chọn hiệu ứng</option><option v-for="p in addable(e)" :key="p.type" :value="String(p.type)">{{ p.label }}</option></select></label>
+     <label v-if="addable(e).length" class="col" style="gap:6px">Thêm hiệu ứng mong muốn<select v-model="draft(e).add" @change="addWish(e)" style="width:100%"><option value="">Chọn hiệu ứng</option><option v-for="p in addable(e)" :key="p.type" :value="String(p.type)">{{ p.label }}</option></select></label></template>
      <div class="row end" style="padding-top:14px;gap:12px 20px"><label class="row tight">Ngân sách <input type="number" min="0" v-model="draft(e).budget" style="width:88px"> sắt</label>
       <label v-if="e.exclusive" class="row tight"><input type="number" min="0" v-model="draft(e).fixator_budget" style="width:80px"> máy cố định</label>
       <span class="mu">{{ e.next_free ? "Lần tới miễn phí" : "Mỗi lần "+(e.iron_cost||"?")+" sắt" }}<template v-if="e.exclusive && e.fixator_per_recast"> và {{ e.fixator_per_recast }} máy cố định</template></span></div>
-     <div class="row"><button class="go" @click="save(e)" :disabled="bad(e).length>0 || !draft(e).wish.length">{{ e.target ? "Cập nhật mục tiêu" : "Rèn lại món này" }}</button><button v-if="e.target" @click="remove(e)">Bỏ mục tiêu này</button></div></div></div></div></section>`
+     <div class="row"><button class="go" @click="save(e)" :disabled="e.recast_limit ? badCount(e) : (bad(e).length>0 || !draft(e).wish.length)">{{ e.target ? "Cập nhật mục tiêu" : "Rèn lại món này" }}</button><button v-if="e.target" @click="remove(e)">Bỏ mục tiêu này</button></div></div></div></div></section>`
 };

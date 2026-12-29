@@ -74,6 +74,9 @@ và **ngân sách sắt** cho mỗi món. Agent rèn lại tới khi đạt, ho�
 rèn lại: nếu nó còn thiếu lương/gỗ/đá/sắt thì vòng rèn lại tạm dừng (rèn lại tiêu đúng các thứ đó), và bảng
 ghi rõ lý do ("đang chế tạo món mới…", "vòng rèn lại tạm dừng…").
 
+**Giáp Minh Quang, Đao Bách Tích:** mỗi lần rèn chỉ cộng thêm 1% và game cho tối đa 50 lần, nên bạn đặt **số lần rèn**
+(mặc định 50) thay cho mức chỉ số.
+
 **Trang bị chuyên dụng:** bạn chọn món ở ô 10/18 (thấy luôn danh sách hiệu ứng random **của trận này**).
 Khi một dòng mong muốn đạt mức, agent **khoá** dòng đó rồi dùng **máy cố định** (ngân sách riêng) để rèn dòng còn lại.
 **Dung luyện** do bạn tự chọn món phụ, xem trước rồi xác nhận — agent chỉ gửi đúng lệnh đó.

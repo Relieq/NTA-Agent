@@ -1139,7 +1139,8 @@ def queue_smelt(cfg, body: dict) -> dict:
 def set_forge_target(cfg, body: dict) -> dict:
     """Set/remove one equip's recast target. Either per-stat minimums
     ``{uid, budget, mins: {"<effectType>.value"|"<effectType>.odds": min}}`` (blank =
-    don't care), or the legacy ``{uid, budget, threshold_pct}``; ``{uid, remove}``."""
+    don't care), ``{uid, budget, recasts}`` for an equip the game limits to N recasts,
+    or the legacy ``{uid, budget, threshold_pct}``; ``{uid, remove}``."""
     import re as _re
 
     from nta_agent.runtime import forge_targets
@@ -1161,12 +1162,21 @@ def set_forge_target(cfg, body: dict) -> dict:
         return {"ok": False, "error": "ngân sách máy cố định không hợp lệ"}
     if fix_budget < 0:
         return {"ok": False, "error": "ngân sách máy cố định ≥ 0"}
+    equip = next((e for e in read_forge_view(cfg)["equips"] if str(e.get("uid")) == uid), None)
+    limit = int((equip or {}).get("recast_limit") or 0)
+    if limit:  # each recast only adds to it: the goal is a count, never a stat minimum
+        try:
+            recasts = int(body.get("recasts"))
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "số lần rèn không hợp lệ"}
+        if not 1 <= recasts <= limit:
+            return {"ok": False, "error": f"số lần rèn phải từ 1 đến {limit}"}
+        forge_targets.set_target(cfg.forge_targets_path, uid, 1.0, budget, recasts=recasts)
+        return {"ok": True}
     if "mins" in body:
         # The rollable range of each effect number (from the agent's forge view): a
         # minimum above the best roll can never be met — the agent would burn the whole
         # iron budget — and one below the worst roll means nothing. Unknown -> unchecked.
-        equip = next((e for e in read_forge_view(cfg)["equips"]
-                      if str(e.get("uid")) == uid), None)
         bounds = {}
         for p in (equip or {}).get("possible") or []:
             for part in ("value", "odds"):
