@@ -19,3 +19,15 @@ def _never_ask_the_real_server(monkeypatch, tmp_path):
     from nta_agent.io.api import gate
     monkeypatch.setattr(gate, "fetch_server_info", lambda host, timeout=5.0: {})
     monkeypatch.setattr(gate, "default_ban_path", lambda: tmp_path / "_ban.json")
+
+
+@pytest.fixture(autouse=True)
+def _own_accounts_and_locks(monkeypatch, tmp_path):
+    """The accounts of this PC, and the locks its running agents hold, are not the tests'."""
+    from nta_agent import accounts
+    from nta_agent.io import filelock
+    monkeypatch.setattr(accounts, "_file", lambda: tmp_path / "_accounts.json")
+    monkeypatch.setattr(filelock, "emulator_lock",
+                        lambda: filelock.FileLock(tmp_path / "_emulator.lock"))
+    monkeypatch.setattr(filelock, "gamedata_lock",
+                        lambda: filelock.FileLock(tmp_path / "_gamedata.lock"))

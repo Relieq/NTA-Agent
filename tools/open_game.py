@@ -14,8 +14,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nta_agent.config import load_settings
-from nta_agent.io.adb import GAME_ACTIVITY, DeviceManager
-from nta_agent.io.bootstrap import PACKAGE
+from nta_agent.io import profiles
+from nta_agent.io.adb import DeviceManager
 from nta_agent.io.emulator import Emulator, find_console, index_from_serial
 
 
@@ -24,13 +24,7 @@ def open_game(dm, emu, user: int) -> None:
         emu.launch()
     if not emu.wait_ready(dm):
         raise RuntimeError("LDPlayer chưa sẵn sàng, bạn thử lại sau ít phút.")
-    if f"UserInfo{{{user}:" not in dm.shell("pm list users"):
-        raise RuntimeError(f"Không tìm thấy hồ sơ Android số {user} trong LDPlayer.")
-    if user:
-        dm.shell(f"am start-user -w {user}", timeout=60)  # off again after every reboot
-    out = dm.shell(f"am start --user {user} -n {PACKAGE}/{GAME_ACTIVITY} 2>&1")
-    if "Error" in out:
-        raise RuntimeError(f"Không mở được game: {out.strip()}")
+    profiles.open_game(dm, user)
 
 
 def main() -> int:

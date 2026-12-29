@@ -33,11 +33,28 @@ def run_services(state, cfg, service, brain, forts, safe, observer=None) -> bool
     return True
 
 
+def _safe_once(fn) -> None:
+    try:
+        fn()
+    except Exception as e:
+        sys.stderr.write(f"[runtime] {getattr(fn, '__name__', fn)}: {e}\n")
+
+
+class OtherAccountBanned(gate.ServerStop):
+    """Another account of this PC was suspended: stop and let the player decide."""
+
+
 def server_stop(cfg, why, log, **watch_kw) -> None:
     """The server sent us out (or would not let us in). Say why and, for a maintenance, tell
     the player when it is over. Never logs in again: starting is the player's choice."""
     if isinstance(why, gate.AccountBanned):
         log.append("account_banned", why.info)
+        return
+    if isinstance(why, gate.LoggedInElsewhere):
+        log.append("login_elsewhere")
+        return
+    if isinstance(why, OtherAccountBanned):
+        log.append("other_banned", str(why))
         return
     if not isinstance(why, gate.Maintenance):
         log.append("server_kicked", str(why))
@@ -59,8 +76,12 @@ def build_session(cfg: RuntimeConfig) -> GameSession:
     from nta_agent.io.appupdate import ensure_app_current
     from nta_agent.io.emulator import default_power
     power = default_power(dm.settings.adb_path, dm.serial)
+    from nta_agent.io.filelock import emulator_lock
+    log = EventLog(cfg.event_log_path)
     refresher = make_token_refresher(
-        dm, cfg.token_path, power=power,
+        dm, cfg.token_path, power=power, user=getattr(cfg, "android_user", 0),
+        lock=emulator_lock(),
+        on_wait=lambda waiting: log.append("emulator_busy" if waiting else "emulator_free"),
         before_oauth=lambda d: ensure_app_current(d, paths.data_dir() / "gameupdate"))
     session = GameSession(server=ServerConfig(host=cfg.host),
                           token_path=cfg.token_path, token_refresher=refresher,
@@ -71,10 +92,25 @@ def build_session(cfg: RuntimeConfig) -> GameSession:
     return session
 
 
-def _game_updater() -> dict:
-    """Agent.version_updater: fetch + extract the published game data if it is newer."""
+_data_stamp = None   # the game data this run was started on (see _game_updater)
+
+
+def _stamp():
     from nta_agent import gameupdate
-    return gameupdate.update_if_newer()
+    meta = gameupdate.read_meta(gameupdate.default_targets().meta)
+    return meta.get("extracted_at"), meta.get("scripts_version")
+
+
+def _game_updater() -> dict:
+    """Agent.version_updater: fetch + extract the published game data if it is newer. All
+    accounts share that data: when another agent has already replaced it since this run
+    started, starting over on it is all there is to do."""
+    from nta_agent import gameupdate
+    from nta_agent.io.filelock import gamedata_lock
+    with gamedata_lock():
+        if _data_stamp is not None and _stamp() != _data_stamp:
+            return {"ok": True, "detail": "dữ liệu game mới đã có sẵn"}
+        return gameupdate.update_if_newer()
 
 
 def _reset_sim() -> None:
@@ -103,6 +139,8 @@ def _update_after_rejection(err, log, updater=None) -> bool:
 
 
 def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> None:
+    global _data_stamp
+    _data_stamp = _stamp()
     log = EventLog(cfg.event_log_path)
     if session is None:
         # between matches the account has no server: wait for the one it applied to
@@ -169,6 +207,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
                    MarketService(agent.actions, config, cfg, session)]
     from nta_agent.runtime.brain_service import BrainService
     brain = BrainService(profile, cfg, on_event=on_event, actions=agent.actions)
+    if not brain.auto:
+        _safe_once(brain.retire)
     from nta_agent.runtime import fort_queue as _fort_queue
     from nta_agent.runtime.fort_service import FortService
     forts = FortService(cfg, agent.actions, on_event=on_event,
@@ -202,6 +242,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
                             on_event=on_event)
 
     def _active_lessons():  # Inc 3: occupy reads active lessons for contextual recall
+        if not brain.auto:
+            return []           # nothing it learned acts while it is switched off
         try:
             from nta_agent.brain.lessons import LessonStore
             return LessonStore(cfg.lessons_path).active()
@@ -698,9 +740,14 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     from nta_agent.io.api.session import NoMatchError
     match_over = False
     sent_out = None
+    def control() -> str:
+        name = gate.other_banned(getattr(cfg, "account", "main"), run_started)
+        if name:
+            raise OtherAccountBanned(name)
+        return read_mode(cfg.control_path)
+
     try:
-        agent.run(ticks=ticks, interval=cfg.interval, on_tick=on_tick,
-                  control=lambda: read_mode(cfg.control_path))
+        agent.run(ticks=ticks, interval=cfg.interval, on_tick=on_tick, control=control)
     except NoMatchError:
         # the match ended under us (season over): start over — wait for the next match
         match_over = True

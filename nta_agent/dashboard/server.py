@@ -1460,9 +1460,10 @@ def login_block(event_log_path) -> dict | None:
             d = d if isinstance(d, dict) else {}
             block = {"reason": "maintenance", "ts": e.get("ts"), "detail": "",
                      "starts": d.get("starts"), "until": d.get("until")}
-        elif kind in ("maintenance_over", "server_kicked"):
-            block = {"reason": kind, "ts": e.get("ts"), "detail": ""}
-        elif kind in ("started", "recovered", "game_updated"):
+        elif kind in ("maintenance_over", "server_kicked", "login_elsewhere", "other_banned",
+                      "emulator_busy"):
+            block = {"reason": kind, "ts": e.get("ts"), "detail": str(d or "")}
+        elif kind in ("started", "recovered", "game_updated", "emulator_free"):
             block = None
     return block
 
@@ -1508,6 +1509,8 @@ def read_intel(cfg) -> dict:
         report["spares"] = json.loads(Path(cfg.spare_advice_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         report["spares"] = None
+    from nta_agent.runtime.config import brain_auto
+    report["brain_auto"] = brain_auto()      # off: its lessons are not used, so not shown
     return report
 
 
@@ -1530,6 +1533,45 @@ def handle_profile_edit(cfg, edits: dict) -> dict:
     return {"ok": True, "applied": clean, "build": profile.build}
 
 
+def accounts_order(hub, slot, action: str, body: dict) -> dict:
+    """What the accounts panel asks for. ``slot`` = the account of the request."""
+    import base64
+    import binascii
+
+    from nta_agent import account_data, accounts
+    busy = {"ok": False, "error": "Đang làm việc khác với LDPlayer, chờ xong đã."}
+    acc_id = slot.cfg.account
+    try:
+        if action == "scan":
+            return {"ok": True} if hub.scan() else busy
+        if action == "add":
+            return {"ok": True, "id": hub.add(int(body["android_user"])).id}
+        if action == "rename":
+            return {"ok": True, "name": accounts.rename(acc_id, body.get("name")).name}
+        if action == "remove":
+            hub.remove(acc_id)
+            return {"ok": True}
+        if action == "open":
+            if slot.running and not body.get("force"):
+                return {"ok": False, "confirm": True,
+                        "error": "Agent của tài khoản này đang chạy. Mở game sẽ làm agent dừng."}
+            return {"ok": True} if hub.open_game(acc_id) else busy
+        if action == "import":
+            if slot.running:
+                return {"ok": False, "error": "Dừng agent của tài khoản này trước khi nhập."}
+            raw = base64.b64decode(str(body.get("data") or ""), validate=True)
+            others = [s.cfg for s in hub.slots() if s is not slot]
+            return {"ok": True, "files": account_data.import_(
+                slot.cfg, raw, others=others, force=bool(body.get("force")))}
+    except account_data.OtherCity as e:
+        return {"ok": False, "confirm": True, "error": f"Không nhập: {e}."}
+    except (binascii.Error, KeyError, TypeError):
+        return {"ok": False, "error": "yêu cầu không hợp lệ"}
+    except (ValueError, OSError) as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": False, "error": "không có việc này"}
+
+
 class DashboardServer(ThreadingHTTPServer):
     # Windows SO_REUSEADDR lets a SECOND server bind a port already in use; both then
     # answer at random (2026-12-20: an old dashboard kept running the agent on stale
@@ -1547,16 +1589,49 @@ class DashboardServer(ThreadingHTTPServer):
 
     def __init__(self, addr, handler, cfg: RuntimeConfig):
         super().__init__(addr, handler)
-        self.cfg = cfg
         self.build_names = load_build_names()
-        self.chat_history = []
-        from nta_agent.dashboard.supervisor import AgentSupervisor
-        self.supervisor = AgentSupervisor(cfg)
+        from nta_agent.dashboard.accounts_hub import AccountHub
+        self.hub = AccountHub(cfg)
         from nta_agent.gameupdate import GameUpdateService
         self.game_update = GameUpdateService(cfg.log_dir / "gameupdate.json")
 
 
+    # the first account, for whoever does not say which one
+    @property
+    def cfg(self):
+        return self.hub.main.cfg
+
+    @property
+    def supervisor(self):
+        return self.hub.main.supervisor
+
+    @supervisor.setter
+    def supervisor(self, value):
+        self.hub.main.supervisor = value
+
+
 class Handler(BaseHTTPRequestHandler):
+    def _slot(self, parsed):
+        """The account the page is showing (``?account=``), or None after answering 400:
+        an unknown one never falls back to the first account."""
+        from nta_agent.accounts import UnknownAccount
+        try:
+            return self.server.hub.slot(parse_qs(parsed.query).get("account", [""])[0])
+        except UnknownAccount as e:
+            self._drain()
+            self._json(400, {"ok": False, "error": str(e), "unknown_account": True})
+            return None
+
+    def _drain(self):
+        """Read a request body nobody needs: answering with it unread resets the connection
+        on Windows."""
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length:
+                self.rfile.read(length)
+        except (ValueError, TypeError):
+            pass
+
     def log_message(self, *a):  # silence stderr access logs
         pass
 
@@ -1585,9 +1660,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
-        cfg = self.server.cfg
         if parsed.path == "/":
             self._send(200, INDEX_HTML.encode("utf-8"), "text/html; charset=utf-8")
+            return
+        if parsed.path == "/api/accounts":
+            self._json(200, self.server.hub.view(read_alerts))
+            return
+        slot = self._slot(parsed)
+        if slot is None:
+            return
+        cfg = slot.cfg
+        if parsed.path == "/api/accounts/export":
+            from nta_agent import account_data
+            data = account_data.export(cfg)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="NTA-{cfg.account}.zip"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
         elif parsed.path == "/api/state":
             state = read_state(cfg.snapshot_path)
             if state.get("ok"):
@@ -1598,7 +1689,7 @@ class Handler(BaseHTTPRequestHandler):
             q = parse_qs(parsed.query)
             svc = self.server.game_update
             d = svc.check() if q.get("refresh", ["0"])[0] == "1" else svc.state()
-            self._json(200, {**d, "agent_running": bool(self.server.supervisor.status().get("pid"))})
+            self._json(200, {**d, "agent_running": self.server.hub.any_running()})
         elif parsed.path == "/api/chat/notices":
             q = parse_qs(parsed.query)
             try:
@@ -1650,7 +1741,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, read_forts_view(cfg))
         elif parsed.path == "/api/lobby":
             self._json(200, {**read_lobby(cfg),
-                             "agent_running": bool(self.server.supervisor.status().get("pid"))})
+                             "agent_running": slot.running})
         elif parsed.path == "/api/dig":
             self._json(200, read_dig(cfg))
         elif parsed.path == "/api/free-rewards":
@@ -1674,7 +1765,7 @@ class Handler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/smelt":
             self._json(200, read_smelt_view(cfg))
         elif parsed.path == "/api/agent/status":
-            self._json(200, self.server.supervisor.status())
+            self._json(200, slot.supervisor.status())
         elif parsed.path == "/api/setup":
             from nta_agent.setup import steps
             self._json(200, steps.status())
@@ -1696,7 +1787,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlparse(self.path)
-        cfg = self.server.cfg
+        slot = self._slot(parsed)
+        if slot is None:
+            return
+        cfg = slot.cfg
+        if parsed.path.startswith("/api/accounts/"):
+            body = self._body()
+            if body is None:
+                return
+            r = accounts_order(self.server.hub, slot, parsed.path[len("/api/accounts/"):], body)
+            self._json(200 if r["ok"] else 400, r)
+            return
         if parsed.path.startswith("/api/agent/"):
             try:  # drain any request body FIRST — replying before reading it lets the
                 length = int(self.headers.get("Content-Length", "0"))  # client socket
@@ -1705,7 +1806,7 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError):
                 pass
             action = parsed.path[len("/api/agent/"):]
-            sup = self.server.supervisor
+            sup = slot.supervisor
             fn = {"start": sup.start, "stop": sup.stop,
                   "pause": sup.pause, "resume": sup.resume,
                   "clear-ban": getattr(sup, "clear_ban", None)}.get(action)
@@ -1724,9 +1825,9 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/gameupdate/apply":
             if self._body() is None:   # read the request first: answering with it unread resets the connection on Windows
                 return
-            if self.server.supervisor.status().get("pid"):
+            if self.server.hub.any_running():
                 # would swap config tables / schema / engine under a running agent
-                self._json(409, {"ok": False, "error": "Dừng agent trước khi cập nhật dữ liệu game."})
+                self._json(409, {"ok": False, "error": "Dừng agent của mọi tài khoản trước khi cập nhật dữ liệu game."})
                 return
             self._json(200, {"ok": bool(self.server.game_update.apply())})
             return
@@ -1745,7 +1846,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._json(200, steps.override(name))
                 return
-            if name in steps.NEEDS_STOPPED and self.server.supervisor.status().get("pid"):
+            if name in steps.NEEDS_STOPPED and self.server.hub.any_running():
                 # would swap config tables / the token file under a running agent
                 self._json(409, {"ok": False, "error": "Dừng agent trước khi chạy bước này."})
                 return
@@ -1769,7 +1870,7 @@ class Handler(BaseHTTPRequestHandler):
             if parsed.path.endswith("apply") and not info.get("update"):
                 self._json(400, {"ok": False, "error": "không có bản cập nhật"})
                 return
-            self.server.supervisor.stop()
+            self.server.hub.stop_all()
             port = self.server.server_address[1]
             try:
                 if parsed.path.endswith("apply"):
@@ -1789,7 +1890,7 @@ class Handler(BaseHTTPRequestHandler):
             # restart it (env changes need a restart). Stop the agent, then exit.
             import os
             import threading
-            self.server.supervisor.stop()
+            self.server.hub.stop_all()
             if parsed.path.endswith("restart"):
                 from nta_agent import app as _app
                 try:
@@ -1876,7 +1977,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
             if body is None:
                 return
-            running = self.server.supervisor.status().get("engine") in ("RUNNING", "PAUSED")
+            running = slot.supervisor.status().get("engine") in ("RUNNING", "PAUSED")
             what, action = parsed.path[5:].split("/", 1)
             try:
                 r = errand_order(cfg, what, action, body, running)
@@ -1888,7 +1989,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
             if body is None:
                 return
-            running = self.server.supervisor.status().get("engine") in ("RUNNING", "PAUSED")
+            running = slot.supervisor.status().get("engine") in ("RUNNING", "PAUSED")
             try:
                 r = talk_order(cfg, parsed.path.rsplit("/", 1)[1], body, running)
             except (ValueError, TypeError, KeyError):
@@ -1962,14 +2063,14 @@ class Handler(BaseHTTPRequestHandler):
             if not msg:
                 self._json(400, {"ok": False, "error": "empty message"})
                 return
-            hist = getattr(self.server, "chat_history", [])
+            hist = slot.chat_history
             out = handle_chat(cfg, msg, history=hist)
             # Keep BOTH sides: user-only history showed the LLM the same request again,
             # unanswered — live 2026-09-25 it then asked back or mapped IMP to the
             # wrong pawn type 5/5 times.
-            self.server.chat_history = (hist + [{"role": "user", "content": msg},
-                                                {"role": "assistant",
-                                                 "content": chat_reply_summary(out)}])[-8:]
+            slot.chat_history = (hist + [{"role": "user", "content": msg},
+                                         {"role": "assistant",
+                                          "content": chat_reply_summary(out)}])[-8:]
             self._json(200 if out.get("ok") else 503, out)
             return
         if parsed.path == "/api/chat/confirm":

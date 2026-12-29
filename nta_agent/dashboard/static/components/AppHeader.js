@@ -1,5 +1,6 @@
 import { postJSON } from "../api.js";
 import { live, alive, refresh } from "../live.js";
+import { account, showAccount, TROUBLE } from "../account.js";
 import { agoText, busyText, clock } from "../words.js";
 const { ref, computed } = window.Vue;
 const NAME={RUNNING:"Đang chạy",PAUSED:"Tạm dừng",STOPPED:"Đã dừng",CRASHED:"Dừng vì lỗi"};
@@ -20,24 +21,30 @@ export default {
    if(!s || s.error){ err.value=(s&&s.error)||"Không gửi được lệnh"; setTimeout(()=>{ err.value=""; },8000); }
    refresh.status(); }
   async function app(name){   // quit / restart the whole app (#81)
-   const q= name==="quit" ? "Thoát NTA Agent? Agent sẽ dừng và trang này tắt hẳn."
-    : "Khởi động lại NTA Agent? Agent sẽ dừng, ứng dụng mở lại và đọc lại biến môi trường.";
+   const q= name==="quit" ? "Thoát NTA Agent? Agent"+all()+" sẽ dừng và trang này tắt hẳn."
+    : "Khởi động lại NTA Agent? Agent"+all()+" sẽ dừng, ứng dụng mở lại và đọc lại biến môi trường.";
    if(!window.confirm(q)) return;
    await postJSON("/api/app/"+name,{});
    bye.value= name==="quit" ? "Đã thoát, có thể đóng trang này." : "Đang khởi động lại…";
    if(name==="restart") setTimeout(function wait(){ fetch("/api/app").then(r=>r.ok?location.reload():0)
     .catch(()=>setTimeout(wait,1000)); },2500); }
+  const accounts=computed(()=>(live.accounts&&live.accounts.accounts)||[]);
+  const all=()=>accounts.value.length>1 ? " của mọi tài khoản" : "";
+  // what is wrong with the accounts that are not on the screen
+  const others=computed(()=>accounts.value.filter(a=>a.id!==account && a.trouble));
   const engine=computed(()=>live.status.engine||"STOPPED");
   const fresh=computed(()=>{ const at=live.state&&live.state.updated_at; if(!at) return "Chưa có dữ liệu";
    return alive() ? "Dữ liệu "+agoText(live.now-at) : "Dữ liệu lúc "+clock(at); });
   const doing=computed(()=>live.status.engine==="RUNNING" ? busyText(live.act&&live.act.busy, live.now) : "");
   const link=computed(()=>{ const h=live.health; if(!h || !alive()) return "";
    return h.degraded ? "Mất kết nối, đang thử lại" : "Kết nối tốt"+(h.recover_count ? ", đã phục hồi "+h.recover_count+" lần" : ""); });
-  return { live, alive, busy, err, open, bye, dark, flip, act, app, engine, fresh, doing, link, NAME, COLOR };
+  return { live, alive, busy, err, open, bye, dark, flip, act, app, engine, fresh, doing, link, NAME, COLOR, account, showAccount, accounts, all, others, TROUBLE };
  },
  template:`<header class="top">
   <div class="wrap topbar row apart" :class="{full:active==='territory'}">
    <div class="row" style="gap:6px 20px"><span class="brand">NTA Agent</span>
+    <select v-if="accounts.length>1" aria-label="Tài khoản" :value="account" @change="showAccount($event.target.value)" style="width:auto;max-width:260px"><option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}: {{ (NAME[a.engine]||a.engine).toLowerCase() }}</option></select>
+    <button v-for="a in others" :key="'t'+a.id" class="sm bad" @click="showAccount(a.id)">{{ a.name }}: {{ TROUBLE[a.trouble]||"cần xem" }}</button>
     <span class="row tight"><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" :fill="COLOR[engine]"/></svg><b>{{ NAME[engine]||engine }}</b></span>
     <span v-if="doing">{{ doing }}</span>
     <span class="mu">{{ fresh }}</span>
@@ -51,7 +58,7 @@ export default {
     <button @click="flip">{{ dark ? "Nền sáng" : "Nền tối" }}</button>
     <button @click="open=!open" :aria-expanded="open">Ứng dụng</button></div>
    <div v-if="open" class="row tight" style="flex:1 0 100%;justify-content:flex-end">
-    <span class="mu">Cả hai việc này đều dừng agent.</span>
+    <span class="mu">Cả hai việc này đều dừng agent{{ all() }}.</span>
     <button :disabled="busy" @click="app('restart')">Khởi động lại ứng dụng</button>
     <button class="no" :disabled="busy" @click="app('quit')">Thoát hẳn</button></div></div>
   <nav aria-label="Các mục" class="wrap sb" :class="{full:active==='territory'}"><div class="tabs" style="margin-left:-12px">

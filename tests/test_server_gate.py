@@ -221,11 +221,31 @@ def test_kick_for_suspension_is_remembered(srv, tmp_path):
 
 def test_other_kicks(srv, tmp_path):
     sess = _session(tmp_path)
-    srv.push("game/OnKick", "GAME_ONKICK_NOTIFY", {"type": 0})   # logged in elsewhere: as before
+    srv.push("game/OnKick", "GAME_ONKICK_NOTIFY", {"type": 0})   # right after our login: that was us
     assert sess.halted is None
     srv.push("game/OnKick", "GAME_ONKICK_NOTIFY", {"type": 2})
     assert isinstance(sess.halted, gate.Kicked)
     assert gate.read_ban(tmp_path / "ban.json") is None
+
+
+def test_login_on_another_device_stops_without_a_new_login(srv, tmp_path):
+    asked = []
+    sess = _session(tmp_path)
+    sess.token_refresher = lambda: asked.append(1)
+    sess._login_at -= 60
+    srv.push("game/OnKick", "GAME_ONKICK_NOTIFY", {"type": 0})
+    assert isinstance(sess.halted, gate.LoggedInElsewhere)
+    n = len(srv.sent)
+    with pytest.raises(gate.LoggedInElsewhere):
+        sess.recover()
+    assert len(srv.sent) == n and not asked
+
+    from nta_agent.dashboard.server import login_block
+    from nta_agent.runtime.eventlog import EventLog
+    from nta_agent.runtime.runner import server_stop
+    log = EventLog(tmp_path / "e.jsonl")
+    server_stop(None, sess.halted, log)
+    assert login_block(tmp_path / "e.jsonl")["reason"] == "login_elsewhere"
 
 
 @pytest.mark.parametrize("wrapped", [True, False])

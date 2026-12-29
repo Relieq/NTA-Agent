@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 from nta_agent.io.adb import DeviceManager
+from nta_agent.io.profiles import data_path, game_in_front, start_profile
 
 PACKAGE = "twgame.global.acers"
 TOKEN_KEY = "slg_account_token"
@@ -43,12 +44,14 @@ def login_screen_visible(img, tol: int = 30) -> bool:
         return False
 
 
-def read_account_token(dm: DeviceManager, package: str = PACKAGE) -> str:
-    """Read slg_account_token from the app's localStorage (jsb.sqlite) as root."""
-    remote_db = f"/data/data/{package}/databases/jsb.sqlite"
-    staged = "/sdcard/nta_boot.sqlite"
+def read_account_token(dm: DeviceManager, package: str = PACKAGE, user: int = 0) -> str:
+    """Read slg_account_token from the app's localStorage (jsb.sqlite) as root. ``user`` =
+    the Android profile the game lives in (nta_agent.io.profiles)."""
+    tag = f"_{int(user)}" if user else ""      # two accounts never share the copied file
+    remote_db = f"{data_path(user, package)}/databases/jsb.sqlite"
+    staged = f"/sdcard/nta_boot{tag}.sqlite"
     dm.su(f"cp {remote_db} {staged} && chmod 644 {staged}")
-    local = str(Path(tempfile.gettempdir()) / "nta_boot.sqlite")
+    local = str(Path(tempfile.gettempdir()) / f"nta_boot{tag}.sqlite")
     dm.pull(staged, local)
     try:
         con = sqlite3.connect(local)
@@ -70,6 +73,7 @@ def refresh_token_via_app(
     boot_wait: float = 90.0,
     login_wait: float = 22.0,
     freeze: bool = True,
+    user: int = 0,
 ) -> str:
     """Restart the app, OAuth-login, capture the fresh token, freeze the app.
 
@@ -78,12 +82,16 @@ def refresh_token_via_app(
     """
     before = ""
     try:
-        before = read_account_token(dm, package)
+        before = _token_of(dm, package, user)
     except Exception:
         pass
 
-    dm.shell(f"am force-stop {package}")
-    dm.launch_game()
+    stop = f"am force-stop{f' --user {int(user)}' if user else ''} {package}"
+    dm.shell(stop)
+    if user:
+        dm.launch_game(user)
+    else:
+        dm.launch_game()
     # A spent token drops the app to the login screen; tap the OAuth button once it is
     # up rather than after a fixed wait (a cold emulator can be slow). Never seen within
     # ``boot_wait``: tap anyway, as before.
@@ -103,14 +111,14 @@ def refresh_token_via_app(
     while time.time() < deadline:
         time.sleep(3)
         try:
-            token = read_account_token(dm, package)
+            token = _token_of(dm, package, user)
         except Exception:
             token = ""
         if token and token != before and len(token) >= 32:
             break
 
     if freeze:
-        dm.shell(f"am force-stop {package}")  # keep the app from spending the token
+        dm.shell(stop)  # keep the app from spending the token
     if not (token and len(token) >= 32):
         raise RuntimeError("token refresh failed: no fresh token after OAuth")
     token_path.parent.mkdir(parents=True, exist_ok=True)
@@ -118,12 +126,20 @@ def refresh_token_via_app(
     return token
 
 
+def _token_of(dm, package: str, user: int) -> str:
+    return read_account_token(dm, package, user=user) if user else read_account_token(dm, package)
+
+
+WAIT_SCREEN_S = 60.0     # how often to look whether the player is done with the screen
+
+
 def _say(msg: str) -> None:
     import sys
     print(f"[token] {msg}", file=sys.stderr, flush=True)
 
 
-def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before_oauth=None, **kwargs):
+def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before_oauth=None,
+                         user: int = 0, lock=None, on_wait=None, sleep=time.sleep, **kwargs):
     """Return a zero-arg callable for GameSession.token_refresher.
 
     Cheapest first (user 2026-09-27): if the game in the emulator holds a token we
@@ -135,8 +151,40 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
     of one login and is closed by ``release()`` (the session calls it when the login is over):
     closing it after each try booted it twice whenever the game's own token was spent, the
     first time cut off while still loading (live 2026-12-23/24).
-    ``before_oauth(dm)`` runs just before the OAuth flow (e.g. bring the app up to date)."""
+    ``before_oauth(dm)`` runs just before the OAuth flow (e.g. bring the app up to date).
+
+    Several accounts share the emulator: ``user`` is the Android profile of this one, ``lock``
+    (a FileLock) is held from the first use until ``release()`` has closed the emulator. While
+    the game of ANOTHER profile is on the screen the player is using it, so the OAuth flow —
+    which takes the screen — waits: ``on_wait(True)`` when that begins, ``on_wait(False)`` when
+    it is over; the lock is not held meanwhile."""
     tried: set[str] = set()
+
+    def _screen_taken() -> bool:
+        try:
+            front = game_in_front(dm)
+        except Exception:
+            return False
+        return front is not None and front != user
+
+    def _wait_for_screen() -> bool:
+        """True if we had to wait (the emulator may have been closed since)."""
+        if not _screen_taken():
+            return False
+        _say("another account's game is on the screen — waiting until it is closed")
+        if on_wait is not None:
+            on_wait(True)
+        while True:
+            if lock is not None:
+                lock.release()
+            sleep(WAIT_SCREEN_S)
+            if lock is not None:
+                lock.acquire()
+            if not _screen_taken():
+                break
+        if on_wait is not None:
+            on_wait(False)
+        return True
 
     def _offline(e) -> bool:
         return "offline" in str(e).lower()
@@ -166,6 +214,15 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
         return False
 
     def _refresh() -> bool:
+        if lock is not None:
+            settle = getattr(power, "_settle", None)
+            if settle is not None:
+                settle()        # a shutdown of ours still going on frees the lock when it ends
+            try:
+                lock.acquire()
+            except TimeoutError:
+                _say("the emulator is still in use by another account — giving up for now")
+                return False
         if power is not None:
             try:
                 power.ensure_up(dm)
@@ -177,13 +234,18 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
         except OSError:
             current = ""
         tried.add(current)
+        def read() -> str:
+            if user:
+                start_profile(dm, user)
+            return _token_of(dm, PACKAGE, user)
+
         try:
-            game = read_account_token(dm)
+            game = read()
         except Exception as e:
             game = ""
             if _offline(e) and _back_online():
                 try:
-                    game = read_account_token(dm)
+                    game = read()
                 except Exception:
                     game = ""
         if game and len(game) >= 32 and game not in tried:
@@ -191,6 +253,18 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
             token_path.parent.mkdir(parents=True, exist_ok=True)
             token_path.write_text(game)
             return True
+        if _wait_for_screen() and power is not None:
+            try:
+                power.ensure_up(dm)      # the player may have closed the emulator too
+            except Exception as e:
+                _say(f"emulator start failed: {e}")
+                return False
+        if user:
+            kwargs["user"] = user
+            try:
+                start_profile(dm, user)
+            except Exception as e:
+                _say(f"starting Android profile {user} failed: {e}")
         if before_oauth is not None:
             try:
                 before_oauth(dm)
@@ -221,8 +295,14 @@ def make_token_refresher(dm: DeviceManager, token_path: Path, power=None, before
 
     def release(background: bool = True) -> None:
         # only stops an emulator WE launched (at the start or while recovering)
-        if power is not None:
+        free = lock.release if lock is not None else None
+        if power is None:
+            if free is not None:
+                free()
+        elif free is None:
             power.shutdown(dm, background=background)
+        else:
+            power.shutdown(dm, background=background, then=free, keep=_screen_taken)
 
     _refresh.release = release
     return _refresh

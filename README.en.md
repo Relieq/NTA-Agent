@@ -223,12 +223,30 @@ Measured on a Windows 11 PC:
 | Setting | Meaning |
 |---|---|
 | OpenAI API key | Optional. Enables the brain and chat. Billed to your OpenAI account; **Kiểm tra OpenAI key** tests it for free. |
+| Bộ não tự chạy (brain runs by itself) | Off by default: you only pay when you write in the chat. On: the agent calls OpenAI every few minutes for advice and lessons. |
 | Model / call limit | Pick a model from your OpenAI account's list (default `gpt-4o-mini`) and the max calls per session. |
 | XXTEA key | Leave empty: the app finds the key in your copy of the game. Only fill it if step 5 can't. |
 | adb.exe / ADB device | Only if the app can't detect them. |
 
 Keys are **encrypted with your Windows account**, so a copied settings file is unreadable on
 another machine, and the dashboard never shows a key in full.
+
+## Several accounts on one PC
+
+One dashboard can run several accounts on one LDPlayer VM. Each account lives in its own **Android profile**
+(up to 4 on Android 14) with its own agent, settings and log.
+
+1. In LDPlayer: Android Settings → System → Multiple users, add a profile. Install the game there from the Play Store
+   and log in to the second account.
+2. On the dashboard: Cài đặt → Tài khoản → **Tìm tài khoản** (Find) → **Thêm** (Add). The new agent is off; choices are copied from
+   account 1 except the army selection.
+3. Pick the account at the top left and press **Bật** (Start). **Mở game** opens the game of the account shown.
+
+- **Moving from another PC:** **Xuất dữ liệu** (Export) there, **Nhập dữ liệu** (Import) here. The file has no login token or
+  messages. Run each account's agent on one PC only.
+- **Logged in on another device:** that account's agent stops until you press Start. The other one keeps running.
+- **One account suspended by the game:** every agent stops and you decide whether to start the other again.
+- When an agent needs LDPlayer to log in while you have the other account's game open, it waits for you to close it.
 
 ## Updates
 
@@ -246,7 +264,8 @@ another machine, and the dashboard never shows a key in full.
 
 Everything of yours is in `%LOCALAPPDATA%\NTA-Agent\`: `settings.json` (settings, encrypted
 keys), `token.txt` (login token), `gamedata\` (data extracted from your APK), `run\` (agent
-state and logs: `agent.log`, `errors.jsonl`), `backups\` (previous app versions).
+state and logs: `agent.log`, `errors.jsonl`), `backups\` (previous app versions),
+`accounts\` (the same per added account).
 
 **Uninstall:** delete the app folder and `%LOCALAPPDATA%\NTA-Agent`.
 

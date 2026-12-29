@@ -1,12 +1,13 @@
 import { getJSON, postJSON } from "../api.js";
 import { live } from "../live.js";
 import SetupPanel from "./SetupPanel.js";
+import AccountsPanel from "./AccountsPanel.js";
 const { ref, onMounted } = window.Vue;
 // User settings. Secrets are write-only: the server returns only a mask
 // (sk-…abcd) and the field stays blank unless the user types a new value.
 const DEFAULT_MODEL="gpt-4o-mini";   // llm.default_chat default
 const BRAIN=[
- {key:"openai_api_key", label:"Khóa OpenAI", secret:true, help:"Bật bộ não và phần ra lệnh bằng lời. Tính phí theo tài khoản OpenAI của bạn."},
+ {key:"openai_api_key", label:"Khóa OpenAI", secret:true, help:"Dùng cho mục Ra lệnh. Tính phí theo tài khoản OpenAI của bạn."},
  {key:"brain_max_calls", label:"Giới hạn lượt gọi bộ não mỗi phiên", placeholder:"50"},
 ];
 const LINK=[
@@ -21,9 +22,10 @@ const SWITCH=[
  {key:"keep_awake", label:"Giữ máy không ngủ", help:"Màn hình vẫn tự tắt được. Không chặn được việc gập nắp hoặc bấm nút nguồn. Có hiệu lực từ lần bật agent kế tiếp."},
  {key:"auto_emulator", label:"Tự bật giả lập khi cần token", help:"Agent tự mở LDPlayer, lấy token rồi tắt lại. Giả lập bạn đang dùng không bị đụng tới."},
 ];
-const FIELDS=[...BRAIN,{key:"openai_model"},...LINK,...SWITCH];
+const AUTO={key:"brain_auto", off:true, label:"Bộ não tự chạy", help:"Tự gọi OpenAI vài phút một lần khi agent chạy để viết khuyến nghị và rút bài học, tính phí riêng cho từng tài khoản. Tắt thì chỉ tốn phí khi bạn nhắn ở mục Ra lệnh. Có hiệu lực từ lần bật agent kế tiếp."};
+const FIELDS=[AUTO,...BRAIN,{key:"openai_model"},...LINK,...SWITCH];
 export default {
- components:{ SetupPanel }, props:{ setup:Boolean },
+ components:{ SetupPanel, AccountsPanel }, props:{ setup:Boolean },
  setup(){
   const cur=ref({}); const draft=ref({}); const msg=ref(""); const ok=ref(true);
   const app=ref({}); const upd=ref(null);
@@ -58,7 +60,7 @@ export default {
   async function checkNow(){ upd.value=await getJSON("/api/update/check?force=1");
    flash(upd.value&&upd.value.update ? "Có bản mới "+upd.value.update.version : ((upd.value&&upd.value.error)||"Đang dùng bản mới nhất"), true); }
   async function rollback(){
-   if(!confirm("Quay về phiên bản trước? Agent sẽ dừng và app khởi động lại.")) return;
+   if(!confirm("Quay về phiên bản trước? Mọi agent sẽ dừng và ứng dụng khởi động lại.")) return;
    const r=await postJSON("/api/update/rollback",{});
    flash((r&&r.ok) ? "Đang quay về bản cũ… tải lại trang sau ~1 phút." : ((r&&r.error)||"Lỗi"), !!(r&&r.ok));
   }
@@ -71,8 +73,8 @@ export default {
    if(r&&r.ok){ draft.value={}; custom.value=false; cur.value=r.settings; flash("Đã lưu",true);
                 if(body.openai_api_key) loadModels(); } else flash((r&&r.error)||"Lỗi",false);
   }
-  // on unless it was turned off: these two are stored as "1" / "0"
-  const isOn=(k)=>{ const c=cur.value[k], v=draft.value[k] ?? (c&&c.set ? c.value : "1"); return !["0","false","off","no"].includes(String(v).toLowerCase()); };
+  // stored as "1" / "0"; never touched = on, except the brain running by itself
+  const isOn=(k)=>{ const c=cur.value[k], v=draft.value[k] ?? (c&&c.set ? c.value : k===AUTO.key ? "0" : "1"); return !["0","false","off","no"].includes(String(v).toLowerCase()); };
   const flip=(k,on)=>{ draft.value={...draft.value,[k]:on ? "1" : "0"}; };
   const hint=(f)=>{ const c=cur.value[f.key]; return c&&c.set ? (f.secret ? "đã lưu: "+c.value : c.value) : f.placeholder||"chưa đặt"; };
   const changed=()=>FIELDS.some(f=>draft.value[f.key]);
@@ -86,12 +88,13 @@ export default {
    flash(r&&r.ok ? "Khóa hợp lệ" : ((r&&r.error)||"Lỗi"), !!(r&&r.ok));
   }
   onMounted(load);
-  return { live, BRAIN, LINK, SWITCH, isOn, flip, hint, changed, cur, draft, msg, ok, app, upd, save, clear, testKey, checkNow, rollback, gu, checkGu, applyGu,
+  return { live, AUTO, BRAIN, LINK, SWITCH, isOn, flip, hint, changed, cur, draft, msg, ok, app, upd, save, clear, testKey, checkNow, rollback, gu, checkGu, applyGu,
            models, modelsErr, custom, loadModels, modelOptions, pickModel, DEFAULT_MODEL };
  },
  template:`<div class="two">
   <div class="col big">
    <section class="pn"><h2>Bộ não</h2><p class="mu" style="margin:4px 0 8px">Khóa được mã hóa bằng tài khoản Windows của bạn và không bao giờ hiện lại đầy đủ.</p>
+    <label class="row li"><input type="checkbox" :checked="isOn(AUTO.key)" @change="flip(AUTO.key,$event.target.checked)"><span>{{ AUTO.label }}<br><span class="mu">{{ AUTO.help }}</span></span></label>
     <div v-for="f in BRAIN" :key="f.key" class="li"><label class="col" style="gap:6px"><b>{{ f.label }}</b><input :type="f.secret?'password':'text'" autocomplete="off" :placeholder="hint(f)" v-model="draft[f.key]"></label>
      <div class="row apart keep" style="margin-top:6px"><p class="mu">{{ f.help }}<span v-if="cur[f.key]&&cur[f.key].source==='env'" class="warn"> Đang lấy từ biến môi trường của Windows, nhập giá trị ở đây để thay.</span><template v-else-if="cur[f.key]&&cur[f.key].env_also"> Biến môi trường cũng có giá trị, nhưng ứng dụng dùng giá trị đã lưu ở đây.</template></p>
       <button v-if="cur[f.key]&&cur[f.key].set&&cur[f.key].source!=='env'" class="sm" @click="clear(f.key)">Xóa</button></div></div>
@@ -105,6 +108,7 @@ export default {
      <div class="row apart keep" style="margin-top:6px"><p class="mu">{{ f.help }}<span v-if="cur[f.key]&&cur[f.key].source==='env'" class="warn"> Đang lấy từ biến môi trường của Windows, nhập giá trị ở đây để thay.</span><template v-else-if="cur[f.key]&&cur[f.key].env_also"> Biến môi trường cũng có giá trị, nhưng ứng dụng dùng giá trị đã lưu ở đây.</template></p>
       <button v-if="cur[f.key]&&cur[f.key].set&&cur[f.key].source!=='env'" class="sm" @click="clear(f.key)">Xóa</button></div></div></section></div>
   <div class="col big">
+   <AccountsPanel/>
    <section class="pn"><h2 style="margin-bottom:8px">Khi agent chạy</h2><label v-for="f in SWITCH" :key="f.key" class="row li"><input type="checkbox" :checked="isOn(f.key)" @change="flip(f.key,$event.target.checked)"><span>{{ f.label }}<br><span class="mu">{{ f.help }}</span></span></label></section>
    <section class="pn col" style="position:sticky;top:12px;z-index:1"><div class="row"><button class="go" :disabled="!changed()" @click="save">Lưu cài đặt</button><span v-if="msg" role="status" :class="ok?'good':'bad'">{{ msg }}</span><span v-else class="mu">{{ changed() ? "Có thay đổi chưa lưu." : "Ô để trống thì giữ giá trị cũ." }}</span></div></section>
    <section class="pn col"><h2>Dữ liệu game</h2>

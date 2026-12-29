@@ -16,7 +16,7 @@ export default {
    const l=await getJSON("/api/lessons"); if(l) lessons.value=l.lessons||[]; },4000);
   const r=computed(()=>live.intel||{}), th=computed(()=>(r.value.threats&&r.value.threats.summary)||{});
   const recs=computed(()=>[...(r.value.recommendations||[]).map(x=>({key:x.type+"|"+x.text, tag:TYPE[x.type]||x.type, text:x.text, why:x.why})),
-   ...(r.value.brain_advice||[]).map(x=>({key:"brain|"+x.text, tag:"Bộ não", text:x.text, why:x.why}))].filter(x=>!hid.isHidden(x.key)));
+   ...(r.value.brain_advice||[]).map(x=>({key:"brain|"+x.text, tag:r.value.brain_auto ? "Bộ não" : "Đội hình", text:x.text, why:x.why}))].filter(x=>!hid.isHidden(x.key)));
   const warns=computed(()=>((r.value.economy&&r.value.economy.warnings)||[]).filter(w=>!hid.isHidden("eco|"+w)));
   const fill=computed(()=>Object.entries((r.value.economy&&r.value.economy.forecasts_hours)||{}).map(([k,h])=>resName(k)+" đầy sau "+dur(h*3600)));
   const spares=computed(()=>{ const s=r.value.spares, k="spares:"+((s&&s.armies)||[]).join(",");
@@ -38,7 +38,7 @@ export default {
     <div v-for="x in recs" :key="x.key" class="li row keep apart"><span><span class="tag">{{ x.tag }}</span> <b>{{ x.text }}</b><template v-if="x.why"><br><span class="mu">{{ x.why }}</span></template></span><button class="sm" @click="hid.hide(x.key)">Ẩn</button></div>
     <p v-if="!recs.length" class="mu li">Chưa có khuyến nghị.</p>
     <div v-if="hid.hiddenCount()" class="li row"><span class="mu">Đã ẩn {{ hid.hiddenCount() }} thông báo.</span><button class="sm" @click="hid.showAll()">Hiện lại</button></div></section>
-   <section class="pn"><h2 style="margin-bottom:8px">Bài học đã rút ra</h2>
+   <section v-if="r.brain_auto" class="pn"><h2 style="margin-bottom:8px">Bài học đã rút ra</h2>
     <div v-for="l in shown" :key="l.id" class="li"><div class="row apart"><b>{{ about(l) }}</b><span class="mu">{{ l.pinned ? "đã ghim, " : "" }}gặp {{ l.times_seen }} lần</span></div>{{ l.diagnosis }}
      <template v-if="fix(l.resolution)"><br><span class="mu" style="overflow-wrap:anywhere">{{ fix(l.resolution) }}</span></template><template v-if="l.validated_by"><br><span class="good">Đã kiểm chứng: {{ l.validated_by }}</span></template>
      <div class="row tight" style="margin-top:8px"><button class="sm" @click="act('pin',l.id)">{{ l.pinned ? "Bỏ ghim" : "Ghim" }}</button><button class="sm" @click="act('retire',l.id)">Bỏ bài học</button></div></div>

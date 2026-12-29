@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -85,7 +86,8 @@ class AgentSupervisor:
             # failing) never reaches errors.jsonl, so this log is the only trace.
             log = self._open_agent_log()
             try:
-                self._proc = subprocess.Popen([sys.executable, "-m", "nta_agent"],
+                env = {**os.environ, "NTA_ACCOUNT": getattr(self.cfg, "account", "main")}
+                self._proc = subprocess.Popen([sys.executable, "-m", "nta_agent"], env=env,
                                               cwd=str(paths.app_dir()), creationflags=flags,
                                               stdin=subprocess.DEVNULL, stdout=log,
                                               stderr=subprocess.STDOUT)

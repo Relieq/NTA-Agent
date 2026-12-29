@@ -8,6 +8,7 @@ Dev (running from the repo): today's paths under the repo (build/, nta_agent/dat
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 _APP = Path(__file__).resolve().parents[1]  # repo root (dev) or <root>/app (packaged)
@@ -36,11 +37,31 @@ def data_dir() -> Path:
     return _APP / "build"
 
 
-def run_dir() -> Path:
-    return data_dir() / "run"
+MAIN_ACCOUNT = "main"
 
 
-def token_path() -> Path:
+def account_dir(account: str) -> Path:
+    """Where an account's ``run`` folder and token live (``main`` = the data dir itself)."""
+    if account == MAIN_ACCOUNT:
+        return data_dir()
+    if not re.fullmatch(r"u[1-9]\d{0,3}", account):   # it becomes a folder name
+        raise ValueError(f"bad account id: {account!r}")
+    return data_dir() / "accounts" / account
+
+
+def current_account() -> str:
+    """The account this process plays (``NTA_ACCOUNT``); the dashboard has none = ``main``."""
+    return os.environ.get("NTA_ACCOUNT", "").strip() or MAIN_ACCOUNT
+
+
+def run_dir(account: str | None = None) -> Path:
+    return account_dir(account or current_account()) / "run"
+
+
+def token_path(account: str | None = None) -> Path:
+    account = account or current_account()
+    if account != MAIN_ACCOUNT:
+        return account_dir(account) / "token.txt"
     return data_dir() / ("token.txt" if is_packaged() else "nta_token.txt")
 
 
