@@ -40,7 +40,8 @@ dựng có khung cho biết từng điều kiện đã đạt chưa.
 - Chiếm ô quanh lãnh thổ bằng **mô phỏng trận đánh chính engine của game**: chỉ đánh khi
   dự đoán thắng trong giới hạn tổn thất bạn đặt. **Thể lực chỉ trả cho rương**: hết thể lực vẫn
   mở rộng được (chỉ không có rương), nhưng agent **để dành các ô giàu** (cấp 3 trở lên) đủ cho 50 thể lực
-  hồi lại hôm sau. Đấu tự do không giới hạn thể lực nên không để dành. Bị đồng minh bao quanh cũng không kẹt: ô kề đất đồng minh
+  hồi lại hôm sau, thấy ô giàu hơn thì thay ô nghèo nhất. Khi thể lực chỉ vừa đủ cho các ô giàu đánh được, ô cấp 1–2
+  tạm chờ, nhiều nhất 6 giờ mỗi ngày. Đấu tự do không giới hạn thể lực nên không để dành. Bị đồng minh bao quanh cũng không kẹt: ô kề đất đồng minh
   cũng đánh được (đúng luật game).
 - Mặc định mỗi đội farm đánh **riêng** khi một mình đủ thắng (dùng ít quân nhất); cả nhóm chỉ ra
   chung khi một đội không đủ sức.

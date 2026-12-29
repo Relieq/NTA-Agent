@@ -127,6 +127,10 @@ class RuntimeConfig:
         return self.log_dir / "talk_settings.json"    # {"alliance": false} = alliance chat off
 
     @property
+    def poor_hold_path(self) -> Path:
+        return self.log_dir / "poor_hold.json"        # how long poor cells waited today
+
+    @property
     def task_hold_path(self) -> Path:
         return self.log_dir / "task_hold.json"        # since when a task reward waits for room
 
