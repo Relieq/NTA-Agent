@@ -428,3 +428,52 @@ def test_a_cell_set_aside_is_looked_at_again_when_an_army_comes_back():
     r._group_eval.clear()
     assert strike(g[:2]) is None and not r._group_eval           # the same two: not computed again
     assert strike(g) == "gather"                                 # the third is back: at once
+
+
+def _full_wait(ev, need=3):
+    """g3 is home leveling; the rich cell falls only to ``need`` armies."""
+    r = _lv_rule(ev, _Trip(active={"uid": "g3"}))
+    armies = [_army("g1", RICH - 1), _army("g2", RICH - 2), _army("g3", 7)]
+    st = SimpleNamespace(raw={}, main_city_index=7, resources=SimpleNamespace(exp_book=9, cereal=5000))
+
+    def pred(plan):
+        return SimpleNamespace(win=len(plan.armies) >= (need if plan.target == RICH else 1),
+                               loss_percent=0.0, pawn_survival=[])
+
+    def sweep(cands=None, excl=("g3",)):
+        return r._group_strike(cands or _cands(), _plans_for(armies), pred, TripActs(armies), st, set(excl))
+    return r, sweep
+
+
+def test_leveling_is_held_while_a_cell_waits_for_the_whole_group():
+    ev = []
+    r, sweep = _full_wait(ev)
+    assert r.leveling_hold() == set()
+    assert sweep() is None
+    assert [d["armies"] for k, d in ev if k == "full_group_wait"] == [["g3"]]
+    assert r.leveling_hold() == set(GROUP)
+    r.level_trip = _Trip(prop=("x",))         # g3 is done: nobody else goes home, all gather
+    r._dig_stage = lambda cell, members, *_: RICH - 1
+    assert sweep(excl=()) == "gather" and r.level_trip.started is None
+    assert r._full_want is None and r.leveling_hold() == set(GROUP)      # now the lock's armies
+
+
+def test_leveling_goes_on_when_even_the_whole_group_is_not_enough():
+    ev = []
+    r, sweep = _full_wait(ev, need=4)
+    assert sweep() is None and r.leveling_hold() == set()
+
+
+def test_the_wait_for_the_whole_group_ends():
+    ev = []
+    r, sweep = _full_wait(ev)
+    sweep()
+    sweep([SimpleNamespace(index=EASY, land_id=1)])                      # the cell is gone
+    assert r.leveling_hold() == set() and ev[-2][0] == "full_group_wait_end"
+    r._group_skip.clear()
+    sweep()
+    r._full_want = (RICH, r._full_want[1] - 2701)                        # 45 min
+    assert r.leveling_hold() == set()
+    r._group_skip.clear()
+    sweep()
+    assert r.leveling_hold() == set()                                    # not again right away

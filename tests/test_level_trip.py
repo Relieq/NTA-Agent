@@ -190,3 +190,24 @@ def test_no_trip_while_others_still_fill_the_leveling_queue():
     st = SimpleNamespace(raw={"player": {"pawnLevelingQueues": q, "_pawnLevelingQueuesAt": 1000.0}})
     assert leveling_wait_s(st, 1000.0) == 700 and leveling_wait_s(st, 1400.0) == 300
     assert leveling_wait_s(st, 9999.0) == 0 and leveling_wait_s(SimpleNamespace(raw={}), 5.0) == 0
+
+
+def test_an_army_the_group_needs_gets_nothing_new_in_the_queue():
+    trip, events = LevelTrip(clock=Clock()), []
+    trip.start("A", 3, 300, 1800)
+    rule = _rule(trip, events)
+    a, b = _army("A", [("p2", 2), ("p3", 3)]), _army("B", [("q1", 1)])
+    acts = TripActions([a, b])
+    assert rule.applies(_rich(), acts) is True
+    rule.act(acts)                                  # p2 queued
+    rule.hold_source = lambda: {"A", "B"}
+    rule._cooldown = 0
+    assert rule.applies(_rich(), acts) is False and trip.active() is not None   # p2 finishes
+    a["pawns"][0]["lv"] = 3
+    for _ in range(3):
+        rule._cooldown = 0
+        assert rule.applies(_rich(), acts) is False   # neither the trip nor in place
+    assert trip.active() is None and acts.calls == [("level", "A", "p2")]
+    rule.hold_source = None
+    rule._cooldown = 0
+    assert rule.applies(_rich(), acts) is True
