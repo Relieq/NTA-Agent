@@ -133,10 +133,7 @@ def from_entry_rst(rst: dict[str, Any], user: dict[str, Any] | None = None) -> G
         up_scroll=_res_value(player.get("upScroll")),
         fixator=_res_value(player.get("fixator")),
     )
-    heroes = [
-        Hero(lv=int(h.get("lv", 0)), avatar_army_uid=str(h.get("avatarArmyUID", "")), raw=h)
-        for h in player.get("heroSlots", [])
-    ]
+    heroes = [_hero(h) for h in player.get("heroSlots") or []]
 
     def _op(v):  # OutPutInfo {value, opHour} -> opHour
         return int(v.get("opHour", 0)) if isinstance(v, dict) else 0
@@ -219,7 +216,7 @@ def expire_build_queue(build_queue: list[dict], deadlines: dict[str, float],
 # proto.OutPutFlagEnum (engine msg.js) for the fields apply_update_output handles.
 _OUTPUT_FLAG = {"granaryCap": 1, "warehouseCap": 2, "cereal": 3, "timber": 4, "stone": 5,
                 "expBook": 7, "iron": 8, "gold": 9, "upScroll": 10, "fixator": 11,
-                "stamina": 16}
+                "stamina": 16, "portrayals": 20}
 
 
 def apply_update_output(state: GameState, out: dict[str, Any]) -> None:
@@ -259,6 +256,8 @@ def apply_update_output(state: GameState, out: dict[str, Any]) -> None:
     for name, attr in (("granaryCap", "granary_cap"), ("warehouseCap", "warehouse_cap")):
         if ok(name) and isinstance(out[name], (int, float)):
             setattr(state, attr, int(out[name]))
+    if ok("portrayals") and isinstance(out["portrayals"], list) and isinstance(state.user.raw, dict):
+        state.user.raw["portrayals"] = out["portrayals"]      # the whole list (setPortrayals)
     # A pushed value is authoritative and already includes its production: accrual
     # restarts from now for it (its carry was dropped above). Resources the push did NOT
     # name keep their carry — wiping all of them on every stone-only push (~20 s) froze
@@ -309,6 +308,20 @@ def accrue_output(state: GameState, now: float | None = None) -> None:
             newv = 0
             frac[name] = 0.0
         setattr(r, name, newv)
+
+
+def _hero(raw: dict[str, Any]) -> Hero:
+    """A HeroSlotInfo; ``_at``: when we got it (its waits are "ms left" at that moment)."""
+    return Hero(lv=int(raw.get("lv", 0) or 0), avatar_army_uid=str(raw.get("avatarArmyUID") or ""),
+                raw={**raw, "_at": time.time()})
+
+
+def apply_hero_slot(state: GameState, slot: Any) -> None:
+    """Replace the hero slot of the same level (engine updateHeroSlotOne)."""
+    if not isinstance(slot, dict) or not slot.get("lv"):
+        return
+    h = _hero(slot)
+    state.heroes = sorted([x for x in state.heroes if x.lv != h.lv] + [h], key=lambda x: x.lv)
 
 
 def apply_player_update(state: GameState, item: dict[str, Any]) -> None:
@@ -381,6 +394,11 @@ def apply_player_update(state: GameState, item: dict[str, Any]) -> None:
     # account) — only a restart picked them up.
     if t == 50:
         player["hasNewTreasure"] = bool(item.get("data_50"))
+    # CHANGE_HERO_SLOT_INFO (70) / HERO_SLOT_STATE (102): one hero slot as it is now
+    if t == 70:
+        apply_hero_slot(state, item.get("data_70"))
+    if t == 102:
+        apply_hero_slot(state, (item.get("data_102") or {}).get("slot"))
     # EXTRA_BT_QUEUE (95): paid build slots -> 2 + extra (as at login)
     if t == 95:
         n = int(item.get("data_95") or 0)

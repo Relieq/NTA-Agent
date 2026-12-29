@@ -46,6 +46,7 @@ td{border-top:1px solid var(--border);padding:10px 12px 10px 0;vertical-align:mi
 .sb{overflow-x:auto;scrollbar-width:thin}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(480px,100%),1fr));gap:24px;align-items:start}
 .split{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.heroes{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:16px;margin-top:12px;align-items:start}
 .wide{flex:999 1 560px;min-width:0}.side{flex:1 1 380px;min-width:0}
 .tag{font-size:13px;padding:2px 8px;border-radius:6px;background:var(--soft)}
 .inset{background:var(--bg);border-radius:8px;padding:16px}

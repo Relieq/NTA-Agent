@@ -195,6 +195,29 @@ class Actions:
         self._apply_result(reply, queue="build")
         return reply
 
+    def worship_hero(self, slot: int, hero_id: int) -> dict:
+        """Put a hero in a Tướng Điện slot, for good (GAME_HD_WorshipHero{index: 0-3, id}) ->
+        ``{slot, unlockPawnIds, pawnSlots}``: it also unlocks its troop type."""
+        from nta_agent.state.store import apply_hero_slot
+        reply = self.session.request("game/HD_WorshipHero", {"index": int(slot), "id": int(hero_id)})
+        apply_hero_slot(self._state, reply.get("slot"))
+        if isinstance(self._state.raw, dict):
+            player = self._state.raw.setdefault("player", {})
+            if isinstance(reply.get("unlockPawnIds"), list):
+                player["unlockPawnIds"] = reply["unlockPawnIds"]
+            if isinstance(reply.get("pawnSlots"), dict) and reply["pawnSlots"]:
+                player["pawnSlots"] = reply["pawnSlots"]
+        return reply
+
+    def change_pawn_portrayal(self, index: int, army_uid: str, pawn_uid: str, hero_id: int) -> dict:
+        """A soldier becomes a hero (GAME_HD_ChangePawnPortrayal) -> ``{slot}``."""
+        from nta_agent.state.store import apply_hero_slot
+        reply = self.session.request("game/HD_ChangePawnPortrayal", {
+            "index": int(index), "armyUid": str(army_uid), "uid": str(pawn_uid),
+            "portrayalId": int(hero_id)})
+        apply_hero_slot(self._state, reply.get("slot"))
+        return reply
+
     def get_alliance(self, alliance_uid: str) -> dict:
         """An alliance's info incl. ``members[{uid, nickname, job, ...}]``
         (GAME_HD_GetAlliance{uid}) — its members are our allies."""

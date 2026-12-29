@@ -84,6 +84,14 @@ ghi rõ lý do ("đang chế tạo món mới…", "vòng rèn lại tạm dừn
 Khi một dòng mong muốn đạt mức, agent **khoá** dòng đó rồi dùng **máy cố định** (ngân sách riêng) để rèn dòng còn lại.
 **Dung luyện** do bạn tự chọn món phụ, xem trước rồi xác nhận — agent chỉ gửi đúng lệnh đó.
 
+### 🎖 Tướng
+Trang **Tướng** cho thấy từng vị trí ở Tướng Điện và thẻ của mỗi tướng: hóa thân từ loại lính nào, cộng bao nhiêu
+máu và công, kỹ năng, thao lược. Bạn làm được hai việc mà không cần mở game:
+- **Chọn tướng** cho vị trí trống. Game không cho đổi lại, nên trang hỏi xác nhận trước khi gửi.
+- **Cho một người lính hóa thân** thành tướng: chọn đội (đang rảnh, chưa có tướng) rồi chọn người lính.
+
+Tướng tử trận thì trang hiện giờ hồi, và báo khi hóa thân lại được. Agent không tự chọn tướng hay lính thay bạn.
+
 ### 🗺 Lãnh thổ và Cứ Điểm
 <img src="docs/images/territory.png" alt="Bản đồ lãnh thổ" width="760">
 

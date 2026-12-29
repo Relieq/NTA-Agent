@@ -5,9 +5,11 @@ import json
 import os
 import re
 import sys
+import time
 from dataclasses import asdict
 from pathlib import Path
 
+from nta_agent.execution import heroes
 from nta_agent.execution.armies import army_view
 from nta_agent.execution.decisions import pending_decisions
 from nta_agent.execution.equipment import pawn_equipment
@@ -40,6 +42,7 @@ class DecisionService:
         self._on_event = on_event or (lambda *a: None)
         self.armies_every = armies_every
         self._armies_counter = 0
+        self._state = None
         self.map_changed = lambda: None   # runner: scan our land again now
         self.profile = profile  # shared live Profile for profile_edit commands
         from nta_agent.runtime.rename_queue import RenameQueue
@@ -115,6 +118,44 @@ class DecisionService:
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, path)
 
+    def _write_heroes(self, state) -> None:
+        path = Path(getattr(self.cfg, "heroes_path", None)
+                    or Path(self.cfg.commands_path).with_name("heroes.json"))
+        try:
+            old = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old = {}
+        view = heroes.heroes_view(state, self.config, time.time())
+        news = heroes.changes(old, view)
+        if view != old:
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text(json.dumps(view, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+        for kind, d in news:          # after the write: a failed write announces it next tick
+            self._on_event(kind, d)
+
+    def _hero_command(self, action: str, cmd: dict) -> None:
+        """The player confirmed it on the dashboard; checked again on what is true now."""
+        view = heroes.heroes_view(self._state, self.config, time.time())
+        hid = int(cmd["hero_id"])
+        if action == "worship_hero":
+            why = heroes.check_worship(view, int(cmd["slot"]), hid)
+            if why:
+                raise ValueError(why)
+            self.actions.worship_hero(int(cmd["slot"]), hid)
+        else:
+            rows = army_view(self.actions.get_player_armys(), self.config)
+            army, pawn = str(cmd["army_uid"]), str(cmd["pawn_uid"])
+            why, index = heroes.check_avatar(view, rows, hid, army, pawn)
+            if why:
+                raise ValueError(why)
+            self.actions.change_pawn_portrayal(index, army, pawn, hid)
+            self.refresh_armies()
+        self._on_event("hero_placed" if action == "worship_hero" else "hero_avatar",
+                       {"hero": heroes.hero_card(self.config, {"id": hid})["name"],
+                        **({"army": str(cmd["army_uid"])} if action != "worship_hero" else {})})
+        self._write_heroes(self._state)
+
     def _write_armies(self) -> None:
         armies = self.actions.get_player_armys()
         self._sync_equips(armies)
@@ -162,6 +203,9 @@ class DecisionService:
             # AddAreaBuild (which rejects it with ecode.500009).
             from nta_agent.runtime.fort_service import FORT_BUILD_ID
             self.actions.create_city(int(cmd["index"]), FORT_BUILD_ID)
+            return
+        if action in ("worship_hero", "avatar_hero"):
+            self._hero_command(action, cmd)
             return
         if action == "cancel_city":
             self.actions.cancel_create_city(int(cmd["index"]))
@@ -218,6 +262,7 @@ class DecisionService:
             raise ValueError(f"unknown action {action!r}")
 
     def tick(self, state) -> None:
+        self._state = state
         try:
             self.policy.tick(lambda lv, pid: self.actions.study_select(lv, pid, _TRACK_TP["policy"]))
         except Exception as e:  # a network hiccup must not kill the loop
@@ -230,6 +275,10 @@ class DecisionService:
             self._write_equipment(state)
         except Exception as e:
             sys.stderr.write(f"[equipment] write failed: {e}\n")
+        try:
+            self._write_heroes(state)
+        except Exception as e:
+            sys.stderr.write(f"[heroes] write failed: {e}\n")
         if self._armies_counter <= 0:
             self._armies_counter = self.armies_every - 1
             try:
