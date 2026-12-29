@@ -268,7 +268,7 @@ class GameSession:
         distinct_id = distinct_id or self._distinct_id
         version = version or handshake_version()
         is_reconnect = self._in_game and sid is not None
-        room_type = 0
+        room_type = self.state.room_type   # a reconnect does not ask for the rooms again
         if sid is None:
             rooms = self.client.request("lobby/HD_GetRoomStateInfos", {})
             sid = rooms.get("playSid") or rooms.get("allotPlaySid") or 0
@@ -300,6 +300,8 @@ class GameSession:
             if not self.state.user.uid:
                 self.state.user = user
             self.state.room_type = room_type
+            # the client's isFreeServer: 0 = sid / 1e6, 1 = sid / 1e5 % 10
+            self.state.unlimited_stamina = int(sid) // 100_000 == 1
         self._sid = int(sid)
         self._in_game = True
         return entry

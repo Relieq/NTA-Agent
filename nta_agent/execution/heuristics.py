@@ -244,7 +244,11 @@ class BuildOrder:
     pawn_cost_source: object = None    # callable -> {pawn_id: base cost} of THIS match
     relief_every_s: float = 6 * 3600.0
     relief_check_s: float = 300.0    # between two looks that found nothing to raise
-    _relief_next: float = 0.0
+    _relief_next: float = 0.0          # look again
+    _relief_wait: float = 0.0          # raised one: not again before
+    storage_status: object = None      # last assessment, for the dashboard
+    _relief_last: object = None        # the last raise, for the dashboard
+    _stage: str = ""                   # what construction is busy with ("" = nothing to build)
     _relief_why: object = None         # detail of the pending relief upgrade
 
     # Global (not per-build) queue conditions: the drill/recruit task holds the
@@ -268,6 +272,14 @@ class BuildOrder:
         return self.config or None
 
     def applies(self, state: GameState, actions: Actions) -> bool:
+        ok = self._applies(state, actions)
+        try:
+            self._report(state, actions)
+        except Exception as e:       # only a view: never in the way of building
+            self.storage_status = {"at": self._now(), "error": str(e)[:120]}
+        return ok
+
+    def _applies(self, state: GameState, actions: Actions) -> bool:
         if self._cooldown > 0:
             self._cooldown -= 1
             return False
@@ -277,6 +289,7 @@ class BuildOrder:
         if self.pending_forts_source is not None:
             try:
                 if list(self.pending_forts_source() or []):
+                    self._stage = "fort"
                     return False
             except Exception:
                 pass
@@ -289,6 +302,7 @@ class BuildOrder:
             try:
                 if any(_holds_builds(w.get("missing"))
                        for w in (self.craft_pending_source() or [])):
+                    self._stage = "craft"
                     return False
             except Exception:
                 pass
@@ -300,6 +314,7 @@ class BuildOrder:
         # Full"). Skip entirely rather than churn the whole build list against it.
         slots = state.build_queue_slots or 0
         if slots and len(state.build_queue) >= slots:
+            self._stage = "queue"
             return False
         # When any building level changes, retry previously-blocked steps.
         sig = tuple(sorted((b.uid, b.lv) for b in state.builds))
@@ -314,73 +329,133 @@ class BuildOrder:
         if self._hold is not None:
             held_sig, until = self._hold
             if qsig == held_sig and self._now() < until:
+                self._stage = "queue"
                 return False     # still the same picture of a queue the server calls full
             self._hold = None
         from nta_agent.execution.build_planner import next_build_action
-        rt = state.room_type
-        seq, skip = self.sequence, None
-        if self.profile is not None:
-            b = self.profile.build
-            skip = b.get("skip") or []
-            order = list(b.get("order") or [])
-            rest = sorted(set(cfg.in_city_build_ids(rt)) | {x.id for x in state.builds})
-            seq = order + [i for i in rest if i not in order]
         if self._inq:
             now = self._now()
             levels = lambda i: tuple(sorted(b.lv for b in state.builds if b.id == i))
             self._inq = {i: v for i, v in self._inq.items()
                          if now < v[1] and levels(i) == v[0]}
-            skip = list(skip or []) + list(self._inq)
+        seq, skip = self._plan_order(state, cfg)
         self._pending = next_build_action(state, cfg, seq, self._blocked, skip=skip,
-                                          room_type=rt)
+                                          room_type=state.room_type)
+        self._stage = f"build:{self._pending.build_id}" if self._pending is not None else ""
         if self._pending is None:
             self._pending = self._relief(state, cfg, actions, seq, skip)
         self._city = state.main_city_index
         self._state_ref = state
         return self._pending is not None
 
+    def _plan_order(self, state, cfg) -> tuple[list, list]:
+        """The order to build in and what to leave out. A storage that already stands is
+        always left out: it grows only when a wanted building costs more than it holds or as
+        a relief (user 2026-12-29: keep storage upgrades to the least possible)."""
+        from nta_agent.execution.build_planner import GRANARY_BUILD, WAREHOUSE_BUILD
+        have = {b.id for b in state.builds}
+        rest = sorted(set(cfg.in_city_build_ids(state.room_type)) | have)
+        seq, skip = self.sequence or rest, []
+        if self.profile is not None:
+            b = self.profile.build
+            order = list(b.get("order") or [])
+            seq, skip = order + [i for i in rest if i not in order], list(b.get("skip") or [])
+        return seq, (skip + [i for i in (GRANARY_BUILD, WAREHOUSE_BUILD) if i in have]
+                     + list(self._inq))
+
+    def _bags_full(self) -> bool:
+        try:
+            return bool(self.bags_full_source is not None and self.bags_full_source())
+        except Exception:
+            return False
+
+    def _assess(self, state, cfg, actions, seq, skip) -> list:
+        from nta_agent.execution.storage_relief import assess
+        armies = []
+
+        def owned():
+            if not armies:
+                armies.append(actions.get_player_armys() or [])
+            return armies[0]
+        return assess(state, cfg, seq, skip, self._blocked,
+                      cereal_spend=lambda: self._cereal_spend(state, cfg, owned),
+                      cereal_wanted=self._cereal_price(state, cfg, owned))
+
     def _relief(self, state, cfg, actions, seq, skip):
-        """Nothing else can be built: raise a storage if resources and chests go to waste.
-        A storage the player put in ``skip`` counts too — there it grows ONLY this way."""
+        """Nothing else can be built: raise a storage if resources and chests go to waste, or
+        if the soldiers' next job costs more cereal than the granary holds."""
         self._relief_why = None
         now = self._now()
-        if now < self._relief_next:
+        if now < max(self._relief_next, self._relief_wait):
             return None
-        try:
-            if self.bags_full_source is None or not self.bags_full_source():
-                return None
-        except Exception:
+        self._relief_next = now + self.relief_check_s
+        rows = [w for w in self._assess(state, cfg, actions, seq, skip)
+                if w["build_id"] not in self._inq]
+        small = [w for w in rows if w["small"]]
+        waste = [w for w in rows if w["waste"]] if self._bags_full() else []
+        if not small and not waste:
             return None
-        from nta_agent.execution.storage_relief import relief_upgrade
-        order = seq or sorted(set(cfg.in_city_build_ids(state.room_type))
-                              | {b.id for b in state.builds})
-        found = relief_upgrade(
-            state, cfg, order, skip=skip or (), blocked=self._blocked,
-            cereal_spend=lambda: self._cereal_spend(state, cfg, actions))
-        if found is None or found[0].build_id in self._inq:
-            self._relief_next = now + self.relief_check_s
-            return None
-        action, why = found
-        self._relief_next = now + self.relief_every_s
-        self._relief_why = {"build_id": action.build_id, "level": action.up.level, **why}
-        return action
+        w = small[0] if small else max(waste, key=lambda x: x["lost"])
+        why = {"need": w["wanted"]} if small else {"lost": w["lost"]}
+        self._relief_why = {"build_id": w["build_id"], "level": w["lv"] + 1,
+                            "resource": w["resource"], **why}
+        return w["action"]
 
-    def _cereal_spend(self, state, cfg, actions) -> float:
-        """Cereal about to be used by soldiers; endless while a revive / recruit waits for it."""
-        wanted = int(self.cereal_wanted_source() or 0) if self.cereal_wanted_source else 0
-        if wanted:
-            return float("inf")
+    def _report(self, state, actions) -> None:
+        """Once a minute: where the storage rule stands, for the dashboard."""
+        now = self._now()
+        cfg = self._cfg()
+        if not cfg or not state.builds or (
+                self.storage_status and 0 <= now - self.storage_status["at"] < 60):
+            return
+        seq, skip = self._plan_order(state, cfg)
+        rows = [{k: v for k, v in w.items() if k != "action"}
+                for w in self._assess(state, cfg, actions, seq, skip)]
+        self.storage_status = {
+            "at": now, "stage": self._stage, "bags_full": self._bags_full(),
+            "wait_until": self._relief_wait if self._relief_wait > now else 0,
+            "raised": self._relief_last,
+            "free": state.unlimited_stamina, "stores": rows}
+
+    def _leveling(self) -> tuple[bool, int]:
         lev = getattr(self.profile, "leveling", None) or {}
-        if not lev.get("enabled"):
+        return bool(lev.get("enabled")), max(
+            [int(lev.get("target_lv") or 0)]
+            + [int(g.get("target_lv") or 0) for g in lev.get("groups") or []])
+
+    def _wanted_cereal(self) -> int:
+        try:
+            return int(self.cereal_wanted_source() or 0) if self.cereal_wanted_source else 0
+        except Exception:
             return 0
+
+    def _step(self, cfg):
         from nta_agent.execution.level_trip import step_cost
-        from nta_agent.execution.storage_relief import leveling_spend
         costs = self.pawn_cost_source() if self.pawn_cost_source else {}
-        target = max([int(lev.get("target_lv") or 0)]
-                     + [int(g.get("target_lv") or 0) for g in lev.get("groups") or []])
         rows = cfg.table("pawnAttr")
-        return leveling_spend(actions.get_player_armys(), target, state.resources.exp_book,
-                              lambda p: step_cost(rows, p, costs))
+        return lambda p: step_cost(rows, p, costs)
+
+    def _cereal_price(self, state, cfg, owned) -> int:
+        """Cereal of the dearest single soldier job ahead: revive / recruit / level-up."""
+        price = self._wanted_cereal()
+        on, target = self._leveling()
+        # a level-up costs 10x a soldier's base at most: with that much room, don't ask
+        if on and state.granary_cap and state.granary_cap < 6000:
+            step = self._step(cfg)
+            price = max([price] + [int((step(p) or {}).get("cereal") or 0)
+                                   for a in owned() for p in a.get("pawns") or []
+                                   if int(p.get("lv") or 1) < target])
+        return price
+
+    def _cereal_spend(self, state, cfg, owned) -> float:
+        """Cereal about to be used by soldiers; endless while a revive / recruit waits for it."""
+        if self._wanted_cereal():
+            return float("inf")
+        on, target = self._leveling()
+        if not on:
+            return 0
+        from nta_agent.execution.storage_relief import leveling_spend
+        return leveling_spend(owned(), target, state.resources.exp_book, self._step(cfg))
 
     def act(self, actions: Actions) -> None:
         action = self._pending
@@ -393,8 +468,12 @@ class BuildOrder:
             else:
                 actions.upgrade_build(action.build.index, uid=action.build.uid)
             self._streak = 0   # accepted: the queue was free after all
-            if self._relief_why and self.on_event:
-                self.on_event("storage_relief", self._relief_why)
+            if self._relief_why:
+                self._relief_wait = self._now() + self.relief_every_s
+                self._relief_last = {**self._relief_why, "at": self._now()}
+                self.storage_status = None      # show it at the next look
+                if self.on_event:
+                    self.on_event("storage_relief", self._relief_why)
             self._relief_why = None
         except Exception as e:
             ecode = str(e).split("ecode.")[-1][:6] if "ecode." in str(e) else ""
@@ -513,6 +592,8 @@ class OccupyCell:
     _land_ref: int = 0
     _cells: object = None      # CellMemory: what the server said about the frontier cells
     _sim_fail: str = ""        # last reason the engine sim was skipped (diagnostic)
+    chest_saving: object = None  # rich cells left for the next stamina refill (dashboard)
+    _can: dict = field(default_factory=dict)    # cell -> (our forecasts could take it, when)
     _stamina: int = 0          # stamina on hand this sweep (a chest only drops if it covers the cost)
     _main: int = 0             # main city index this sweep (distance picks the landAttr row)
 
@@ -621,6 +702,18 @@ class OccupyCell:
                         c.land_id = lid
         except Exception:
             pass
+
+    def _stamina_left(self, state, coming) -> int:
+        """Stamina on hand, less what the cells our armies are already on their way to will
+        cost when they fall. A free match never runs out."""
+        if state.unlimited_stamina:
+            return 10 ** 6
+        have, cfg = int(getattr(state.resources, "stamina", 0) or 0), self._config()
+        if cfg is None:
+            return have
+        from nta_agent.execution.treasure_model import need_stamina
+        return max(0, have - sum(need_stamina(cfg, c.land_id, self._city_dist(c.index))
+                                 for c in coming if c.land_id))
 
     def _city_dist(self, idx: int) -> int:
         """Distance from the main city's 2x2 block (engine getToMapCellDis)."""
@@ -845,7 +938,7 @@ class OccupyCell:
         cell, now = int(cell), _time.time()
         old = self.cell_verdicts.get(cell)
         rank = (why != "win", 1e9 if loss is None else loss)
-        if (old is not None and now - old["at"] < 60 and why not in ("avoid", "taken")
+        if (old is not None and now - old["at"] < 60 and why not in ("avoid", "taken", "save")
                 and (old["why"] != "win", 1e9 if old.get("loss") is None else old["loss"]) <= rank):
             return
         row = {"why": why, "at": now}
@@ -1013,6 +1106,38 @@ class OccupyCell:
             return None
         self._heal_wanted_at = 0.0   # healthy enough to dig on: no trip home
         return plan
+
+    def _keep_rich(self, cands, state) -> set[int]:
+        """Rich cells to leave until stamina is back (``chest_reserve``); none in a free
+        match, where chests never cost stamina."""
+        import time as _time
+
+        from nta_agent.execution.chest_reserve import RICH_LV, keep_for_refill
+        from nta_agent.execution.expansion import land_value
+        from nta_agent.execution.treasure_model import need_stamina
+        cfg, now = self._config(), _time.time()
+        if cfg is None or state.unlimited_stamina:
+            self.chest_saving = None
+            return set()
+        rows = []
+        for c in cands:
+            lv = self._land_lv(c)
+            if lv < RICH_LV:
+                continue
+            dist = self._city_dist(c.index)
+            can, at = self._can.get(int(c.index), (True, 0.0))
+            rows.append({"index": int(c.index), "lv": lv, "dist": dist,
+                         "need": need_stamina(cfg, c.land_id, dist),
+                         "value": land_value(cfg, c.land_id),
+                         "beatable": can or now - at > 86400})
+        kept, info = keep_for_refill(rows, self._stamina)
+        was = bool((self.chest_saving or {}).get("cells"))
+        self.chest_saving = {**info, "at": now}
+        if kept and not was and self.on_event:
+            self.on_event("rich_kept", info)
+        for i in kept:
+            self._note_verdict(i, why="save")
+        return kept
 
     def _land_lv(self, cand) -> int:
         cfg = self._config()
@@ -1464,13 +1589,14 @@ class OccupyCell:
         # another one; only the group strike still sees its own target, or it would think
         # the cell was done and let the group go
         taken = self._taken_cells(actions, state)
-        held = []
+        held, coming = [], []
         if taken:
             goal = self._group_target[0] if self._group_target is not None else None
             held = [c for c in cands if int(c.index) in taken and int(c.index) == goal]
             for c in cands:
                 if int(c.index) in taken:
                     self._note_verdict(c.index, why="taken")
+            coming = [c for c in cands if int(c.index) in taken]
             cands = [c for c in cands if int(c.index) not in taken]
         # guardians the player has said to leave alone for now (occupy.avoid_monsters; user
         # 2026-12-21: every pawn lost today died to 4109, which the forecast called clean)
@@ -1491,8 +1617,8 @@ class OccupyCell:
                     self._note_verdict(c.index, why="avoid", monster=bad)
             cands = keep
         self._cooldown = self.discover_every  # throttle regardless of outcome
-        self._stamina = int(getattr(state.resources, "stamina", 0) or 0)
         self._main = int(state.main_city_index or 0)
+        self._stamina = self._stamina_left(state, coming)
         predictor = self._pred()      # stats: fallback verdict
         sim = self._sim_pred()        # engine: authoritative win verdict when available
         # Per decision, not sticky: a failure from an earlier sweep must not ride along
@@ -1603,6 +1729,9 @@ class OccupyCell:
         # one prediction per (cell, armies, order) a sweep: the group strike and the expansion
         # ranking ask about the same plans
         _raw_predict, _memo = predict, {}
+        import time as _clock
+        now_s = _clock.time()
+        cap_loss = float(self.profile.occupy.get("max_loss", 0) or 0) if self.profile else 0.0
 
         def predict(plan):
             # pawns too: a "healed" copy of the same armies must not get the wounded verdict
@@ -1614,6 +1743,9 @@ class OccupyCell:
             if key not in _memo:
                 pr = _memo[key] = _raw_predict(plan)
                 if pr is not None:
+                    fine = bool(pr.win and pr.loss_percent <= cap_loss)
+                    if fine or now_s - self._can.get(int(plan.target), (True, 0.0))[1] > 0:
+                        self._can[int(plan.target)] = (fine, now_s)
                     self._note_verdict(plan.target, why="win" if pr.win else "lose",
                                        loss=round(float(pr.loss_percent), 1))
             return _memo[key]
@@ -1655,6 +1787,19 @@ class OccupyCell:
                     return True
         if plan is None:  # the other armies keep farming; the dig group is kept for the dig
             reserved.update(self._dig_reserved() | (self._dig_group() if dig_cell is not None else set()))
+            # without stamina a rich cell gives no chest: the best wait for the refill. The
+            # player's own dig and the border defence above are not held back by this.
+            keep = self._keep_rich(cands, state)
+            if keep:
+                cands = [c for c in cands if int(c.index) not in keep]
+                for i in keep:
+                    cand_by_index.pop(i, None)
+                if self._group_target is not None and self._group_target[0] in keep:
+                    cell, self._group_target = self._group_target[0], None
+                    if self.on_event:
+                        self.on_event("group_strike_drop", {
+                            "cell": cell, "xy": [cell % 600, cell // 600],
+                            "why": "hết thể lực, để dành ô này"})
         if plan is not None:
             kind = "dig_step" if dig_cell is not None else "defend_border"
         elif mode in _exp.MODES:

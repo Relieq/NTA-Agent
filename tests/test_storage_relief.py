@@ -1,6 +1,12 @@
 """Storage grows as a last resort: chests go to waste and nothing else can use the resources
 (user 2026-12-29: give this the lowest priority there is)."""
+import json
+import shutil
+import subprocess
+from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from nta_agent.data.config import BuildUpgrade
 from nta_agent.execution.heuristics import BuildOrder
@@ -141,3 +147,66 @@ def test_a_waiting_revive_or_recruit_keeps_the_granary_as_it_is():
     rule.cereal_wanted_source = lambda: 300
     assert not rule.applies(_state(timber=700, stone=700),
                             SimpleNamespace(get_player_armys=list))
+
+
+# ---- storage never follows the ordinary build order (user 2026-12-29) ----------------------
+def test_an_existing_storage_is_not_built_up_like_any_other_building():
+    act = SimpleNamespace(get_player_armys=list)
+    rule, _ = _rule(Cfg(), full=False, skip=())
+    assert not rule.applies(_state(), act)                # affordable, but nothing goes to waste
+    st = _state()
+    st.builds = [b for b in st.builds if b.id != GRANARY]
+    assert rule.applies(st, act) and rule._pending.build_id == GRANARY   # the first one is built
+
+
+def test_a_soldier_job_dearer_than_the_granary_holds_raises_it():
+    rule, _ = _rule(Cfg(), full=False)
+    rule.cereal_wanted_source = lambda: 1200              # cap 1000: it could never be saved
+    events = []
+    rule.on_event = lambda k, d: events.append(d)
+    act = SimpleNamespace(upgrade_build=lambda i, uid="": None, get_player_armys=list)
+    assert rule.applies(_state(cereal=500, timber=500, stone=500), act)
+    rule.act(act)
+    assert events == [{"build_id": GRANARY, "level": 4, "resource": "cereal", "need": 1200}]
+
+
+def test_the_status_says_what_holds_it_back():
+    act = SimpleNamespace(get_player_armys=list)
+    rule, t = _rule(Cfg(smithy=10))
+    assert rule.applies(_state(smithy_lv=2), act)
+    st = rule.storage_status
+    assert st["stage"] == f"build:{SMITHY}" and st["bags_full"] is True
+    assert [w["build_id"] for w in st["stores"]] == [GRANARY, WAREHOUSE]
+    json.dumps(st, allow_nan=False)                       # the browser must be able to read it
+    rule.cereal_wanted_source = lambda: 300
+    t[0] += 61
+    rule.applies(_state(), act)
+    json.dumps(rule.storage_status, allow_nan=False)
+    assert rule.storage_status["stores"][0]["soldiers_wait"] is True
+
+
+def test_a_free_match_has_stamina_without_end():
+    st = _state(timber=700, stone=700, stamina=0)
+    assert _bid(st) is None
+    st.unlimited_stamina = True
+    assert _bid(st) == GRANARY
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_panel_shows_the_rules_own_verdict(tmp_path):
+    act = SimpleNamespace(upgrade_build=lambda i, uid="": None, get_player_armys=list)
+    ready, _ = _rule(Cfg())
+    assert ready.applies(_state(timber=700, stone=700), act)
+    held, _ = _rule(Cfg(), full=False)
+    held.applies(_state(timber=700, stone=700), act)
+    src = Path(__file__).parents[1] / "nta_agent/dashboard/static/storageview.js"
+    (tmp_path / "v.mjs").write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "run.mjs").write_text(
+        "import {storageView} from './v.mjs';const h={nm:i=>'#'+i,num:String,dur:String};"
+        f"console.log(JSON.stringify({json.dumps([ready.storage_status, held.storage_status])}"
+        ".map(s=>storageView(s,1000,h))))", encoding="utf-8")
+    out = subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, check=True)
+    a, b = json.loads(out.stdout.decode("utf-8"))
+    assert a["head"] == "Đủ điều kiện nâng #2002 cấp 3"
+    assert b["head"] == "Chưa cần nâng kho"
+    assert [c["ok"] for c in b["stores"][0]["checks"]].count(False) == 1   # only the bags

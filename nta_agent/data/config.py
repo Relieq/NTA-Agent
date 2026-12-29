@@ -45,7 +45,7 @@ def parse_effects(s: str) -> list[tuple[int, int]]:
             continue
         f = part.split(",")
         if len(f) >= 2:
-            out.append((int(f[0]), int(f[1])))
+            out.append((int(f[0]), float(f[1]) if "." in f[1] else int(f[1])))
     return out
 
 

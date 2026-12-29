@@ -1,4 +1,5 @@
-"""Where a Cứ Điểm MAY be built: our own cells outside the main city's speed zone.
+"""Where a Cứ Điểm MAY be built: our own empty cells (``radius`` can keep some around the
+city out).
 Which of them is worth it is ``fort_value``'s job. Pure — no I/O, no LLM."""
 from __future__ import annotations
 

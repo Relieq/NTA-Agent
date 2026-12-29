@@ -444,6 +444,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     from nta_agent.execution.profile import active_formation as _active_formation
     from nta_agent.runtime.claims_wiring import recruit_locked, wire_claims
 
+    _builder = next((r for r in _rules if getattr(r, "name", "") == "build_order"), None)
     _occupy_rule = next((r for r in _rules if getattr(r, "name", "") == "occupy_cell"), None)
 
     def _dig_group_uids():   # the farm group IS the dig group while a confirmed dig is on
@@ -615,7 +616,9 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
 
     def _snapshot(state):   # "how old" counts from the last word of the server, push or answer
         state.updated_at = max(state.updated_at, float(getattr(session, "last_activity", 0) or 0))
-        write_snapshot(state, cfg.snapshot_path)
+        write_snapshot(state, cfg.snapshot_path, {
+            "storage": getattr(_builder, "storage_status", None),
+            "chest_saving": getattr(_occupy_rule, "chest_saving", None)})
 
     def _write_progress(since):   # in the middle of a long choice
         session.sync()
@@ -685,7 +688,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         raise
     finally:
         _awake.stop()
-        _safe(write_snapshot, session.state, cfg.snapshot_path)
+        _safe(_snapshot, session.state)
         log.append("error_summary", errlog.summary(since=run_started))  # this run's roll-up
         session.close()
     if sent_out is not None:

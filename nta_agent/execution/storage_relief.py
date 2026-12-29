@@ -113,41 +113,71 @@ def leveling_spend(armies, target_lv: int, books: int, step_cost) -> int:
     return total
 
 
-def relief_upgrade(state, config, order, skip=(), blocked=(), *, cereal_spend=lambda: 0,
-                   hours: float = HOURS):
-    """``(BuildAction, {"resource", "lost"})`` for the storage worth raising now, or None.
-    ``cereal_spend``: called only if the granary is in question."""
+def assess(state, config, order, skip=(), blocked=(), *, cereal_spend=lambda: 0,
+           cereal_wanted: int = 0, hours: float = HOURS) -> list[dict]:
+    """One row per storage (granary, warehouse): what the next hours bring and use, and which
+    conditions for raising it hold. The rule acts on these very rows and the dashboard shows
+    them. ``cereal_spend``: called only while cereal is full. ``cereal_wanted``: price of the
+    next soldier job; more than the granary holds -> it can never be saved up."""
     r = state.resources
-    if int(r.stamina or 0) < MIN_STAMINA:
-        return None
-    full = [k for k in BASIC
-            if _cap_for(state, k) and getattr(r, k) >= FULL * _cap_for(state, k)]
-    if not full:
-        return None
+    stamina = 10 ** 6 if state.unlimited_stamina else int(r.stamina or 0)
     spend = planned_spend(state, config, order, skip, hours)
-    chests = chest_income(config, r.stamina, hours)
-    after = {k: getattr(r, k) + int((state.production or {}).get(k, 0) or 0) * hours + chests[k]
-             - spend[k] for k in BASIC}
-    if "cereal" in full:
-        after["cereal"] -= cereal_spend()
+    chests = chest_income(config, stamina, hours)
+    made = {k: int((state.production or {}).get(k, 0) or 0) * hours for k in BASIC}
     level_by_id = {}
     for b in state.builds:
         level_by_id[b.id] = max(b.lv, level_by_id.get(b.id, 0))
     queued = {str(q.get("uid", "")) for q in state.build_queue}
-    lost = sorted(((after[k] - _cap_for(state, k), k) for k in full), reverse=True)
-    for loss, k in lost:
-        bid = GRANARY_BUILD if k == "cereal" else WAREHOUSE_BUILD
-        for b in sorted((b for b in state.builds if b.id == bid), key=lambda b: b.lv):
-            if b.uid in queued or (b.uid, b.lv + 1) in blocked:
-                break      # one is already on its way up
-            up = config.build_upgrade(bid, b.lv + 1)
-            if (up is None or b.lv + 1 > level_by_id.get(MAIN_HALL_ID, 0)
-                    or not _prep_ok(up.prep_cond, level_by_id) or not _affordable(up.cost, state)):
-                continue
-            if loss < sum(up.cost.values()):
-                continue   # it would cost more than it saves
-            if any(after[c] < n for c, n in up.cost.items() if c in after):
-                continue   # a planned building needs those resources
-            return (BuildAction(kind="upgrade", build_id=bid, up=up, build=b),
-                    {"resource": k, "lost": int(loss)})
-    return None
+
+    def is_full(k):
+        cap = _cap_for(state, k)
+        return bool(cap) and getattr(r, k) >= FULL * cap
+
+    waiting = False
+    if is_full("cereal"):
+        soldiers = cereal_spend()
+        waiting = soldiers == float("inf")
+        spend["cereal"] += 0 if waiting else soldiers
+    after = {k: getattr(r, k) + made[k] + chests[k] - spend[k] for k in BASIC}
+    out = []
+    for bid, kinds in ((GRANARY_BUILD, ("cereal",)), (WAREHOUSE_BUILD, ("timber", "stone"))):
+        stores = sorted((b for b in state.builds if b.id == bid), key=lambda b: b.lv)
+        if not stores or not _cap_for(state, kinds[0]):
+            continue
+        k = max(kinds, key=lambda x: (is_full(x), after[x], x))
+        cap, b = _cap_for(state, k), stores[0]
+        up = config.build_upgrade(bid, b.lv + 1)
+        cost = sum(up.cost.values()) if up else 0
+        wait = waiting and bid == GRANARY_BUILD
+        lost = 0 if wait else max(0, int(after[k] - cap))
+        checks = {
+            "full": is_full(k),
+            "stamina": stamina >= MIN_STAMINA,
+            "spill": bool(lost) and lost >= cost,           # else it costs more than it saves
+            "ready": bool(up and not any(x.uid in queued for x in stores)
+                          and (b.uid, b.lv + 1) not in blocked
+                          and b.lv < level_by_id.get(MAIN_HALL_ID, 0)
+                          and _prep_ok(up.prep_cond, level_by_id)),
+            "pay": bool(up and _affordable(up.cost, state)),
+            # a planned building needs those resources
+            "spare": bool(up and all(after[c] >= n for c, n in up.cost.items() if c in after)),
+        }
+        too_small = bid == GRANARY_BUILD and cereal_wanted > cap
+        out.append({
+            "build_id": bid, "lv": b.lv, "resource": k, "have": int(getattr(r, k)), "cap": cap,
+            "hours": hours, "made": int(made[k]), "chests": int(chests[k]),
+            "spend": int(spend[k]), "soldiers_wait": wait, "lost": lost, "cost": cost,
+            "wanted": int(cereal_wanted) if too_small else 0, "checks": checks,
+            "waste": all(checks.values()),
+            "small": too_small and checks["ready"] and checks["pay"],
+            "action": BuildAction(kind="upgrade", build_id=bid, up=up, build=b) if up else None})
+    return out
+
+
+def relief_upgrade(state, config, order, skip=(), blocked=(), **kw):
+    """``(BuildAction, {"resource", "lost"})`` for the storage worth raising now, or None."""
+    rows = [w for w in assess(state, config, order, skip, blocked, **kw) if w["waste"]]
+    if not rows:
+        return None
+    w = max(rows, key=lambda x: x["lost"])
+    return w["action"], {"resource": w["resource"], "lost": w["lost"]}
