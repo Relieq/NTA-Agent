@@ -25,6 +25,13 @@ def test_the_richest_are_kept_up_to_one_refill_and_the_rest_stay_free():
     assert info["need"] == 50 and info["cells"] == 30 and info["free"] == 40
 
 
+def test_a_richer_cell_found_later_takes_the_place_of_the_poorest_kept_ones():
+    cells = [_c(i) for i in range(50)]                       # 50 stamina already set aside
+    before, _ = keep_for_refill(cells, 0)
+    after, info = keep_for_refill([*cells, _c(900, 5, 3)], 0)
+    assert after - before == {900} and len(before - after) == 3 and info["need"] == 50
+
+
 def test_cells_the_stamina_still_pays_for_are_not_kept():
     kept, _ = keep_for_refill([_c(1), _c(2, 5, 3)], 1)
     assert kept == {2}
