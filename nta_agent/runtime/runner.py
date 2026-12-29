@@ -703,11 +703,23 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     from nta_agent.runtime.progress import Progress
     progress = agent.actions.progress = Progress(_write_progress)
 
+    last_stamina = {}
+
+    def _note_stamina(state):
+        """Say when the stamina changes, and how we know (login, server, refill, spent)."""
+        now, was = int(state.resources.stamina or 0), last_stamina.get("n")
+        login = last_stamina.get("state") is not state
+        last_stamina.update(n=now, state=state)
+        if now != was and not state.unlimited_stamina:
+            why = "login" if login else getattr(state, "_stamina_why", "server")
+            log.append("stamina", {"was": was, "now": now, "why": why})
+
     def on_tick(i, fired, state):
         # FIRST: a new match drops the old armies / dig / buffers state before anything acts on it
         # (dig.tick used to run first and, on the previous match's dig, blocked the loop for minutes)
         _safe(lambda: check_new_game(profile, cfg, state, on_event, services=[dig, service]))
         _safe(_snapshot, state)
+        _safe(_note_stamina, state)
         _safe(log.tick, i, fired, state)
         _safe(_write_health)
         if talk is not None:

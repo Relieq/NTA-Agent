@@ -84,7 +84,7 @@ def test_a_free_match_never_keeps_cells():
 def test_marches_under_way_already_spend_their_stamina():
     r, st = _rule(4)
     assert r._stamina_left(st, [CANDS[2]]) == 1             # a lv5 cell costs 3
-    assert r._stamina_left(st, [CANDS[2], CANDS[2]]) == 0
+    assert r._stamina_left(st, [CANDS[2], _cand(MAIN + 7, LV5)]) == 0
 
 
 def _sweep(stamina, free=False):

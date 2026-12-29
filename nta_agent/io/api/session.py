@@ -312,6 +312,7 @@ class GameSession:
             self.state.room_type = room_type
             # the client's isFreeServer: 0 = sid / 1e6, 1 = sid / 1e5 % 10
             self.state.unlimited_stamina = int(sid) // 100_000 == 1
+            self.state._stamina_at = time.time()   # the reply's number is true as of now
         self._sid = int(sid)
         self._in_game = True
         return entry
@@ -384,6 +385,7 @@ class GameSession:
 
     def sync(self) -> GameState:
         """Apply pending player/user update pushes into state, keeping it current."""
+        from nta_agent.state import stamina
         from nta_agent.state.store import (
             accrue_output,
             apply_area_notify,
@@ -410,6 +412,7 @@ class GameSession:
         # Fill resources from production locally (the client does this; the server
         # only pushes on changes) so stock never freezes between pushes.
         accrue_output(self.state, time.time())
+        stamina.refill(self.state, time.time())
         # Belt-and-suspenders: drop finished builds by wall-clock even if the
         # build-complete push was missed, so construction never freezes.
         before = list(self.state.build_queue or [])
