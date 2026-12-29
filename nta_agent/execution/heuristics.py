@@ -696,6 +696,7 @@ class OccupyCell:
     _group_skip: dict = field(default_factory=dict)  # cell -> retry-after (hard / gave up)
     _leveling_away: set = field(default_factory=set)  # group armies with pawns in the leveling queue
     cereal_hold_source: object = None  # callable -> cereal kept for a revive (a trip waits for the rest)
+    _group_order: dict = field(default_factory=dict)  # cell -> army uids, the order that won it
     _group_eval: dict = field(default_factory=dict)  # (cell, roster) -> (verdict, at)
     ally_frontier_max: int = 40    # cells touching ally land probed per sweep (one request each)
     dig_hard_sink: object = None   # callable(cell): the dig group can't win it now
@@ -1202,6 +1203,14 @@ class OccupyCell:
         if grp and members and not whole:
             return None  # the assembled group isn't selectable for this cell yet
         max_loss = float(self.profile.occupy.get("max_loss", 0) or 0) if self.profile else 0.0
+        # the order this cell was chosen with, whatever order the armies are listed in now
+        won = self._group_order.get(int(cell))
+        by_uid = {str(a.get("uid")): a for a in max((p.armies for p in plans), key=len)}
+        if won and set(won) == set(by_uid) and not any(
+                tuple(str(a.get("uid")) for a in p.armies) == won for p in plans):
+            from nta_agent.execution.advisor import Plan
+            plans = [Plan(armies=[by_uid[u] for u in won], target=cell, label="chosen",
+                          prediction=None), *plans]
         plan = best_plan([cand], lambda _i: plans, predict, distance=self._plan_dist)
         if someone_away and (plan is None or plan.prediction.loss_percent > max_loss):
             return None  # the rest can't take it cleanly: wait for the swapper (no 'hard')
@@ -1226,11 +1235,33 @@ class OccupyCell:
                 if self.on_event:
                     self.on_event("dig_heal_wait", {"cell": cell, "xy": [cell % 600, cell // 600]})
                 return None
+            if fresh is not None:     # won, but with losses: try more line-ups before giving up
+                again = self._other_lineup(cand, list(by_uid.values()), predict, max_loss)
+                if again is not None:
+                    return again
             if self.dig_hard_sink is not None:
                 self.dig_hard_sink(cell)
             return None
         self._heal_wanted_at = 0.0   # healthy enough to dig on: no trip home
         return plan
+
+    def _other_lineup(self, cand, armies, predict, max_loss):
+        """A clean line-up of the whole group the usual orders don't offer, or None."""
+        from nta_agent.execution.advisor import Plan
+        from nta_agent.execution.order_strategies import lineup_orders
+        order = "auto"
+        if self.profile is not None:
+            order = (self.profile.occupy.get("policy") or {}).get("order") or "auto"
+        cell = int(cand.index)
+        for label, line in lineup_orders(armies, self._recall_order(cand, order)):
+            p = Plan(armies=line, target=cell, label=label, prediction=None)
+            p.prediction = predict(p)
+            if (p.prediction is not None and p.prediction.win
+                    and p.prediction.loss_percent <= max_loss):
+                self._group_order[cell] = tuple(str(a.get("uid")) for a in line)
+                self._heal_wanted_at = 0.0
+                return p
+        return None
 
     def _keep_rich(self, cands, state) -> set[int]:
         """Cells to leave alone for the stamina's sake (``chest_reserve``): rich ones until
@@ -1307,7 +1338,7 @@ class OccupyCell:
 
         from nta_agent.execution.advisor import Plan
         from nta_agent.execution.occupy_planner import full_hp_pawns
-        from nta_agent.execution.order_strategies import colocated_orders
+        from nta_agent.execution.order_strategies import colocated_orders, lineup_orders
         roster = tuple(sorted((str(a.get("uid")), len(a.get("pawns") or [])) for a in members))
         key = (int(cand.index), roster)
         hit = self._group_eval.get(key)
@@ -1321,18 +1352,26 @@ class OccupyCell:
         # the order the attack itself will use (a lesson for these guardians can force one):
         # judged with every order, (276,582) looked clean and then wasn't (live 2026-12-21)
         order = self._recall_order(cand, order)
-        ok = False
-        for label, armies in colocated_orders(healed, order):
-            if len(armies) < len(members):
-                continue
+        ok = wins = False
+
+        def clean(label, armies) -> bool:
+            nonlocal wins
             try:
                 pr = predict(Plan(armies=armies, target=int(cand.index), label=label,
                                   prediction=None))
             except Exception:
                 pr = None
-            if pr is not None and pr.win and pr.loss_percent <= max_loss:
-                ok = True
-                break
+            if pr is None or not pr.win:
+                return False
+            wins = True
+            if pr.loss_percent > max_loss:
+                return False
+            self._group_order[int(cand.index)] = tuple(str(a.get("uid")) for a in armies)
+            return True
+        ok = any(clean(label, armies) for label, armies in colocated_orders(healed, order)
+                 if len(armies) >= len(members))
+        if not ok and wins:       # taken, but with losses: another line-up may lose nobody
+            ok = any(clean(label, armies) for label, armies in lineup_orders(healed, order))
         self._group_eval[key] = (ok, _time.time())
         return ok
 

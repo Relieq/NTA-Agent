@@ -55,6 +55,40 @@ def candidate_orders(group: list[dict], order: str = "auto",
     return out
 
 
+def _alike(army: dict) -> str:
+    """Armies with this in common fight the same: which of them goes first changes nothing."""
+    own = ("uid", "index", "point", "armyUid", "treasures")
+    return repr([sorted((k, repr(v)) for k, v in p.items() if k not in own)
+                 for p in army.get("pawns") or []])
+
+
+def lineup_orders(group: list[dict], order: str = "auto", limit: int = 12,
+                  max_armies: int = MAX_ARMIES_PER_CELL) -> list[tuple[str, list[dict]]]:
+    """More orders for the WHOLE group: ``candidate_orders`` keeps armies of one kind in the
+    order they came in, here they trade places too. Live 2026-12-29: two shield armies the
+    wrong way round (the one with the hero last) made a clean lv5 cell cost 11%, and the
+    gathered group walked away. Melee armies trade first: they take the hits."""
+    from itertools import permutations, product
+    if not 1 < len(group) <= max_armies:
+        return []
+    archers = [a for a in group if is_archer_army(a)]
+    others = [a for a in group if not is_archer_army(a)]
+    fronts = {"tank_first": ["tanks-first"], "dps_first": ["archers-first"]}.get(
+        order, ["archers-first", "tanks-first"])
+    if not archers or not others:
+        fronts = fronts[:1]
+    seen = {tuple(_alike(a) for a in o) for _l, o in candidate_orders(group, order, max_armies)}
+    out: list[tuple[str, list[dict]]] = []
+    for arch, oth in product(permutations(archers), permutations(others)):
+        for label in fronts:
+            o = [*arch, *oth] if label == "archers-first" else [*oth, *arch]
+            key = tuple(_alike(a) for a in o)
+            if key not in seen:
+                seen.add(key)
+                out.append((label, o))
+    return out[:limit]
+
+
 def colocated_orders(group: list[dict], order: str = "auto",
                      max_armies: int = MAX_ARMIES_PER_CELL) -> list[tuple[str, list[dict]]]:
     """Candidate orders that never mix armies from different cells.
