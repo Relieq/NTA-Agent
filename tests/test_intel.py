@@ -20,14 +20,6 @@ def test_threats_surface_defense_recommendation():
     assert dref and "thành địch" in dref[0]["why"]
 
 
-def test_expansion_posture_switches_with_threats():
-    safe = build_report({}, {"threat_summary": {"count": 0}})
-    war = build_report({}, {"threat_summary": {"count": 2}})
-    exp_safe = next(x for x in safe["recommendations"] if x["type"] == "expansion")
-    exp_war = next(x for x in war["recommendations"] if x["type"] == "expansion")
-    assert "bạch tuộc" in exp_safe["text"]     # safe -> expand fast
-    assert "xoắn ốc" in exp_war["text"]        # threatened -> defensive
-
 
 def test_fort_recs_included():
     forts = {"recommendations": [{"x": 5, "y": 6, "reason": "biên giới"}],

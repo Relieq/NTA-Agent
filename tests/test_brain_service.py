@@ -207,7 +207,7 @@ def test_brain_save_does_not_clobber_dashboard_farm_group(tmp_path):
 
 def test_brain_cannot_raise_max_loss_nor_change_expansion(tmp_path):
     """max_loss and the expansion pattern are the player's (user 2026-12-20: the brain
-    flipped octopus <-> spiral on its own and the player never knew). A different
+    flipped it on its own and the player never knew). A different
     pattern the brain wants becomes advice instead."""
     prof = load_profile("none")
     prof.occupy["max_loss"] = 0.0
@@ -217,13 +217,13 @@ def test_brain_cannot_raise_max_loss_nor_change_expansion(tmp_path):
                           brain_advice_path=tmp_path / "brain_advice.json")
     svc = BrainService(prof, cfg, actions=actions,
                        policy=BrainPolicy(every_ticks=1, max_calls=5),
-                       llm_propose=lambda dg, p: {"occupy": {"max_loss": 7.4, "expansion": "spiral"},
+                       llm_propose=lambda dg, p: {"occupy": {"max_loss": 7.4, "expansion": "hybrid"},
                                                   "rationale": "địch áp sát biên Bắc"})
     svc.tick(_state())
     assert prof.occupy["max_loss"] == 0.0           # user's cap kept
     assert prof.occupy["expansion"] == "octopus"    # user's pattern kept
     advice = json.loads((tmp_path / "brain_advice.json").read_text(encoding="utf-8"))
-    tip = [a for a in advice if "xoắn ốc" in a["text"]]
+    tip = [a for a in advice if "kết hợp" in a["text"]]
     assert tip and "địch áp sát biên Bắc" in tip[0]["why"]
 
 
@@ -262,7 +262,7 @@ def test_brain_save_keeps_dashboard_expansion(tmp_path):
     from nta_agent.execution.profile import load_profile as _load
     from nta_agent.execution.profile import save_profile as _save
     prof = load_profile("none")
-    prof.occupy["expansion"] = "spiral"               # brain's stale copy
+    prof.occupy["expansion"] = "hybrid"               # brain's stale copy
     cfg = _cfg(tmp_path)
     disk = _load(str(cfg.profile_path))
     disk.occupy["expansion"] = "octopus"              # the player's newer choice
@@ -348,7 +348,7 @@ def test_broad_lesson_is_applied_globally(tmp_path):
                            "trigger": {"kind": "battle_loss"},   # no match -> broad
                            "diagnosis": "we out-level rarely; lead tanks",
                            "resolution": {"lever_edits": {"occupy": {
-                               "loot": {"enabled": False}, "expansion": "spiral",
+                               "loot": {"enabled": False}, "expansion": "hybrid",
                                "policy": {"order": "tank_first"}}}},
                            "evidence": [eid]}], "rationale": "learn"})
     svc.tick(_state())
@@ -408,7 +408,7 @@ def test_autonomous_brain_cannot_set_a_strike_group(tmp_path):
 def test_lesson_levers_drop_strike_target():
     from nta_agent.brain.guard import _safe_lever_edits
     out = _safe_lever_edits({"army": {"strike_target": [{"pawn_id": 3305, "armies": 1}]},
-                             "occupy": {"expansion": "spiral"}}, set(), None)
+                             "occupy": {"expansion": "hybrid"}}, set(), None)
     assert "army" not in out and "occupy" not in out   # the pattern is the player's
 
 

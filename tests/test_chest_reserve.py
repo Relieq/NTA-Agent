@@ -168,23 +168,3 @@ def test_poor_cells_wait_six_hours_a_day_at_most_also_over_a_restart(tmp_path):
         t += 600
     assert h.ask(True, t + 600) == 0
     assert h.ask(True, 1_000_000.0 + 86400) == HOLD_S      # the next day
-
-
-def test_spiral_takes_the_richest_first_when_stamina_is_short():
-    from nta_agent.execution.advisor import Plan
-    r, st = _rule(3)
-    r.profile.occupy["expansion"] = "spiral"
-    cells = [_cand(MAIN + 5, LV3), _cand(MAIN + 6, LV5)]
-    cells[1].owned_neighbors = 3                           # spiral alone likes it less
-    good = SimpleNamespace(win=True, loss_percent=0.0)
-
-    def pick():
-        return r._expansion_select(
-            cells, lambda i: [Plan(armies=[{"uid": "A", "index": MAIN}], target=i, label="",
-                                   prediction=None)], lambda p: good, "spiral").target
-    r._stamina = 50
-    r._keep_rich(cells, st)
-    assert pick() == MAIN + 5
-    r._stamina = 3
-    r._keep_rich(cells, st)
-    assert pick() == MAIN + 6

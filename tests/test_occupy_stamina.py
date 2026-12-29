@@ -57,11 +57,6 @@ def test_level_1_and_2_chests_do_not_pull_the_choice():
     assert _pick(_rule(1), [_cand(C1, LV1), _cand(C5, LV5)]) == C5
 
 
-def test_spiral_mode_ignores_stamina():
-    near, far = MAIN + 4, MAIN + 5
-    cands = [_cand(far, LV3), _cand(near, LV1)]
-    assert _pick(_rule(5, "spiral"), cands, "spiral") == near
-
 
 def test_candidates_get_their_land_id_from_the_world_map():
     class World:

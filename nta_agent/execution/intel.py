@@ -61,14 +61,6 @@ def build_report(snapshot: dict, forts: dict, config=None, brain_advice=None) ->
         recs.append({"type": "fort", "text": f"Đặt Cứ Điểm tại ({r.get('x')},{r.get('y')})",
                      "why": r.get("reason", "")})
 
-    # Expansion posture advice.
-    if tsum.get("count"):
-        recs.append({"type": "expansion", "text": "Lối mở rộng: xoắn ốc (phòng thủ)",
-                     "why": "địch đang áp sát biên"})
-    else:
-        recs.append({"type": "expansion", "text": "Lối mở rộng: bạch tuộc (mở rộng nhanh)",
-                     "why": "biên hiện an toàn"})
-
     status = (f"{tsum.get('count', 0)} đe dọa · {len(recs)} khuyến nghị · "
               f"{snapshot.get('main_city_index', 0) and 'đang chạy'}").strip(" ·")
 

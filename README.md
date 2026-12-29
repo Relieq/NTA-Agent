@@ -113,7 +113,7 @@ Liên Minh; khu xếp hạng không có chợ.
 <img src="docs/images/territory.png" alt="Bản đồ lãnh thổ" width="760">
 
 Bản đồ lãnh thổ trực tiếp: ô đã chiếm, biên giới, quân địch, vùng gợi ý xây **Cứ Điểm**
-(bấm một ô đất trống bất kỳ của bạn là agent xây, kể cả ở biên giới gần thành). Kiểu mở rộng xoắn ốc / bạch tuộc tuỳ tình hình địch.
+(bấm một ô đất trống bất kỳ của bạn là agent xây, kể cả ở biên giới gần thành). Agent mở rộng kiểu bạch tuộc: vươn tới ô giàu tài nguyên trước.
 
 **⛏ Dig theo đường bạn vẽ:** bấm **✏ Vẽ đường dig**, giữ chuột trái và **kéo qua từng ô** (bắt đầu từ đất của
 bạn hoặc ô kề đất đồng minh; kéo ngược để xoá; Shift hoặc chuột phải để di chuyển bản đồ).

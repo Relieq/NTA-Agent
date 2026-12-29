@@ -107,32 +107,9 @@ def test_occupy_rule_picks_winnable_and_sends_army():
     assert act.calls[0][2] == ["A"]
 
 
-def test_occupy_rule_spiral_prefers_least_exposed():
-    from types import SimpleNamespace
-    center = 182 * W + 526
-    st = GameState(source="api")
-    st.user.uid = "me"
-    st.main_city_index = center
-    st.resources.stamina = 10
-    areas = {
-        center: _cell(owner="me", city=1001),        # owned city
-        center + 2: _cell(owner="me"),               # owned -> gives B a 2nd owned neighbour
-        center - 1: _cell(owner="", pawns=[50]),     # A: 1 owned neighbour (center)
-        center + 1: _cell(owner="", pawns=[50]),     # B: 2 owned neighbours (center, center+2)
-    }
-    my_army = [{"index": center, "uid": "A", "pawns": [{"hp": 500}, {"hp": 500}], "state": None}]
-    act = FakeActions(areas=areas, armies=my_army)
-    prof = SimpleNamespace(occupy={"expansion": "spiral", "max_loss": 100,
-                                   "loot": {"enabled": True}},
-                           army={"group": [], "presets": {}, "active": ""})
-    rule = OccupyCell(radius=2, predictor=BattlePredictor(), profile=prof)
-    assert rule.applies(st, act) is True
-    rule.act(act)
-    assert act.calls[0][1] == center - 1  # spiral chose the least-exposed (1-neighbour) cell
-
 
 def test_expansion_breaks_ties_toward_nearest_cell():
-    """Two winnable cells tie on the spiral key (owned_neighbors=1, loss=0). The
+    """Two winnable cells tie on the octopus key (owned_neighbors=1, loss=0). The
     ranking MUST break the tie toward the NEAREST cell — otherwise it picks by
     arbitrary discovery order and can chase a far cell (which then needs bridging
     and loops), starving near 0-loss cells. Regression for the observed skip bug.
@@ -157,10 +134,10 @@ def test_expansion_breaks_ties_toward_nearest_cell():
         return BattlePrediction(win=True, my_power=10, enemy_power=1, ratio=10,
                                 loss_percent=0.0, loss_lv=1)
 
-    prof = SimpleNamespace(occupy={"expansion": "spiral", "max_loss": 100},
+    prof = SimpleNamespace(occupy={"expansion": "octopus", "max_loss": 100},
                            army={"group": [], "presets": {}, "active": ""})
     rule = OccupyCell(profile=prof)
-    plan = rule._expansion_select(cands, plans_for, predict, "spiral")
+    plan = rule._expansion_select(cands, plans_for, predict, "octopus")
     assert plan is not None
     assert plan.target == near  # nearest of the tied winnable cells, not the far one
 

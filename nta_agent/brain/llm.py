@@ -17,7 +17,7 @@ _SYSTEM = (
     "control the game directly. Return ONLY a JSON object with the profile fields "
     "to change and a short 'rationale'. Schema:\n"
     '{"occupy":{"max_loss":0-100,"max_march_ms":int>=0,'
-    '"expansion":"none|spiral|octopus|hybrid",'
+    '"expansion":"none|octopus|hybrid",'
     '"policy":{"order":"auto|tank_first|dps_first"},'
     '"loot":{"enabled":bool,"min_reward_per_chest":number>=0}},'
     '"revive":{"enabled":bool},'
@@ -33,11 +33,9 @@ _SYSTEM = (
     "for the human), whether to upgrade storage/tech, attack/defend calls, etc. "
     "Keep each short with a concrete reason; omit advice when nothing is worth "
     "raising.\n"
-    "occupy.expansion picks the territory-growth pattern: 'spiral' = each new cell "
-    "touches one owned cell (single-file, low exposure, easy to defend — use when "
-    "the enemy is near); 'octopus' = grab easy cells / reach toward resource-rich "
-    "land fast; 'hybrid' = mix; 'none' = plain loot-first. Use territory.enemy_cells "
-    "/ territory.nearest_enemy_dist to decide (near enemy -> spiral, safe -> octopus). "
+    "occupy.expansion picks the territory-growth pattern: 'octopus' = richest land first, "
+    "reaching toward it fast; 'hybrid' = the same, but among equally rich cells the "
+    "least exposed one; 'none' = plain loot-first. "
     "The pattern is the PLAYER's choice: your occupy.expansion is NOT applied, it is "
     "shown to the player as a recommendation with your rationale — so set it only "
     "when a change is really worth it, and say why in 'rationale'.\n"

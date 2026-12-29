@@ -31,7 +31,7 @@ def test_reset_for_new_game_clears_stale_uids_keeps_settings(tmp_path):
                  "active": "Default Formation", "home_city": 326479,
                  "presets": {"Default Formation": {"group": ["old1"], "roles": {"old1": "t"}},
                              "Archer Squad": {"group": [], "roles": {}}}},
-        "occupy": {"max_loss": 0.0, "expansion": "spiral"},
+        "occupy": {"max_loss": 0.0, "expansion": "hybrid"},
         "logistics": {"enabled": True, "redeploy": {"old1": 331273}, "exclude": ["old2"]},
         "build": {"order": [2004], "skip": [2000]},
     })
@@ -45,5 +45,5 @@ def test_reset_for_new_game_clears_stale_uids_keeps_settings(tmp_path):
     assert a["home_city"] == 71372
     assert prof.logistics["redeploy"] == {} and prof.logistics["exclude"] == []
     assert prof.logistics["enabled"] is False                 # match-bound config: defaults (2026-09-30)
-    assert prof.occupy["expansion"] == "spiral" and prof.build["skip"] == [2000]
+    assert prof.occupy["expansion"] == "hybrid" and prof.build["skip"] == [2000]
     assert "strike_target" in cleared and "group" in cleared

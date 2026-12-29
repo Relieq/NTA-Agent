@@ -9,7 +9,7 @@ from nta_agent.brain.llm import BrainUnavailable
 from nta_agent.brain.policies import BrainPolicy
 from nta_agent.execution.profile import apply_edits, save_profile
 
-_EXPANSION_LABEL = {"none": "không theo kiểu nào (ưu tiên rương)", "spiral": "xoắn ốc",
+_EXPANSION_LABEL = {"none": "không theo kiểu nào (ưu tiên rương)",
                     "octopus": "bạch tuộc", "hybrid": "kết hợp"}
 _BRAIN_FIELDS = ("occupy", "revive", "logistics", "leveling", "notes")
 
@@ -271,7 +271,7 @@ class BrainService:
                 if isinstance(edits.get("logistics"), dict):
                     edits["logistics"].pop("redeploy", None)
                 # occupy.expansion is the player's too (user 2026-12-20: the brain kept
-                # flipping octopus <-> spiral on its own and the player never knew): a
+                # flipping the pattern on its own and the player never knew): a
                 # different pattern the brain wants becomes ADVICE, not an edit.
                 want_expansion = None
                 if isinstance(edits.get("occupy"), dict):
