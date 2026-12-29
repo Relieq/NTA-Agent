@@ -55,7 +55,7 @@ export function busyText(b, now) {
 export function whyCell(v, land, max) {
  if (land && land.block) return "Địa hình, không chiếm được.";
  if (!v) return "Chưa có dự đoán trong 6 giờ qua: không có đội rảnh, hoặc agent đã tìm được ô tốt hơn trước khi xét tới ô này.";
- const at = " (dự đoán lúc " + clock(v.at) + ")", group = v.group_until ? " Cả nhóm cùng đánh cũng chưa sạch, sẽ xét lại lúc " + clock(v.group_until) + "." : "";
+ const at = " (dự đoán lúc " + clock(v.at) + ")", group = v.group_until ? " Cả nhóm cùng đánh cũng chưa sạch, sẽ xét lại lúc " + clock(v.group_until) + ", hoặc sớm hơn nếu có thêm đội rảnh." : "";
  if (v.why === "avoid") return "Ô có loại quái bạn đang chặn (mã " + v.monster + ")" + at + ".";
  if (v.why === "taken") return "Đội của bạn đang tới hoặc đang đánh ô này" + " (lúc " + clock(v.at) + ").";
  if (v.why === "rich_first") return "Ô cấp thấp, đang chờ: thể lực để dành cho các ô giàu đánh được (lúc " + clock(v.at) + ").";

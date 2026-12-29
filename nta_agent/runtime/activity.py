@@ -142,7 +142,7 @@ def build_activity(state, armies, *, router=None, occupy=None, trip=None,
         if now - v["at"] > VERDICT_TTL_S:
             continue
         out["cells"][str(cell)] = {k: v[k] for k in ("why", "loss", "at", "monster") if k in v}
-    for cell, until in (getattr(occupy, "_group_skip", None) or {}).items():
+    for cell, (until, _who) in (getattr(occupy, "_group_skip", None) or {}).items():
         if until > now:          # the whole group can't take it cleanly either
             row = out["cells"].setdefault(str(int(cell)), {"why": "lose", "at": now})
             row["group_until"] = round(until, 1)

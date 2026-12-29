@@ -693,7 +693,7 @@ class OccupyCell:
     _group_loaded: bool = False
     _group_lock: object = None         # uids the lock counts on (None = unknown)
     _stage_block: dict = field(default_factory=dict)  # gather cell -> retry-after (it was full)
-    _group_skip: dict = field(default_factory=dict)  # cell -> retry-after (hard / gave up)
+    _group_skip: dict = field(default_factory=dict)  # cell -> (retry-after, uids that failed)
     _leveling_away: set = field(default_factory=set)  # group armies with pawns in the leveling queue
     cereal_hold_source: object = None  # callable -> cereal kept for a revive (a trip waits for the rest)
     _group_order: dict = field(default_factory=dict)  # cell -> army uids, the order that won it
@@ -1419,7 +1419,7 @@ class OccupyCell:
                 say("group_strike_done", cell)
             elif now - at > self.group_strike_patience_s:
                 self._group_target = None
-                self._group_skip[cell] = now + self.group_strike_cool_s
+                self._group_skip[cell] = (now + self.group_strike_cool_s, None)
                 say("group_strike_drop", cell, why="chờ nhóm quá lâu")
         members = self._group_members(all_armies, set(excluded) | self._leveling_away)
         # Between two strikes one army may go home to level (one trip at a time). The
@@ -1432,9 +1432,15 @@ class OccupyCell:
         if len(members) < 2:
             self._group_target = None
             return None
+        here = frozenset(str(a.get("uid")) for a in members)
+
+        def set_aside(index) -> bool:
+            """Not again for a while, unless an army is here that wasn't when it failed."""
+            until, failed = self._group_skip.get(int(index), (0, None))
+            return until > now and (failed is None or here <= failed)
         if self._group_target is None:
             rich = [c for c in cands if self._land_lv(c) >= self.group_strike_min_lv
-                    and self._group_skip.get(int(c.index), 0) <= now]
+                    and not set_aside(c.index)]
             cfg = self._config()
             from nta_agent.execution.expansion import land_value
             rich.sort(key=lambda c: (-(land_value(cfg, c.land_id) if cfg else 0),
@@ -1459,7 +1465,7 @@ class OccupyCell:
                 # not even the whole group: set it aside so the next sweep looks further down
                 # the list (live 2026-12-21: the two lv5 lands were re-checked every sweep and
                 # the twelve lv3 ones never)
-                self._group_skip[int(c.index)] = now + self.group_strike_cool_s
+                self._group_skip[int(c.index)] = (now + self.group_strike_cool_s, here)
             if self._group_target is None:
                 # why nothing was picked — once per change or every 15 min (not every sweep)
                 lv = {}
@@ -1485,7 +1491,7 @@ class OccupyCell:
             self.dig_hard_sink = sink
         if hard:                               # the assembled group still can't: leave it
             self._group_target = None
-            self._group_skip[cell] = now + self.group_strike_cool_s
+            self._group_skip[cell] = (now + self.group_strike_cool_s, here)
             say("group_strike_drop", cell, why="cả nhóm vẫn không đánh sạch được")
             return None
         return "wait" if res is None else res
@@ -1503,6 +1509,7 @@ class OccupyCell:
         """Between two group strikes: send the farm army with the most under-target
         pawns home to level them (as many as the books allow), when the stay is worth
         the march (LevelTrip)."""
+        from nta_agent.execution.army_health import leveling_wait_s
         from nta_agent.execution.level_trip import leveling_target, march_home_s
         target, grp = leveling_target(self.profile)
         if not target:
@@ -1516,7 +1523,8 @@ class OccupyCell:
         cand = [a for a in members if str(a.get("uid")) in grp]
         prop = self.level_trip.propose(cand, target, rows, state.resources.exp_book,
                                        lambda a: march_home_s(actions, a, main),
-                                       cereal=self._spendable_cereal(state))
+                                       cereal=self._spendable_cereal(state),
+                                       queue_s=leveling_wait_s(state))
         if prop is None:
             return False
         army, pawns, stay, march = prop

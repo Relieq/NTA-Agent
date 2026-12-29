@@ -88,7 +88,7 @@ def test_cell_verdicts_and_the_groups_own_failures():
     occ = SimpleNamespace(_group_target=None, _group_lock=None, last_pick=(7, NOW),
                           cell_verdicts={5: {"why": "win", "loss": 23.0, "at": NOW},
                                          6: {"why": "lose", "loss": 100.0, "at": NOW - 90_000}},
-                          _group_skip={5: NOW + 600, 8: NOW - 1})
+                          _group_skip={5: (NOW + 600, None), 8: (NOW - 1, None)})
     out = build_activity(_state(), [], occupy=occ, now=NOW)
     assert out["cells"] == {"5": {"why": "win", "loss": 23.0, "at": NOW, "group_until": NOW + 600}}
     assert out["pick"]["cell"] == 7 and out["rally"] is None
