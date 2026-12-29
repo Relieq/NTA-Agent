@@ -103,6 +103,7 @@ const EVENTS = {
  level_trip_wait: (d) => [LEVEL, (d.army || "Chuyến nâng") + (d.short ? " chờ " + d.short.map((k) => resName(k) + " (cần " + (d.need || {})[k] + ", có " + (d.have || {})[k] + ")").join(", ") : " bị từ chối" + code(d))],
  leveling: () => [LEVEL, "Đưa một lính vào hàng nâng cấp"],
  forge_recast: (d) => [MAKE, "Rèn lại một món, tốn " + (d.free ? "0" : d.iron) + " sắt" + (d.fixator ? " và " + d.fixator + " máy cố định" : "")],
+ storage_relief: (d) => [MAKE, "Nâng " + (d.build_id === 2002 ? "Kho Lương" : "Kho") + " lên cấp " + d.level + " vì kho và túi rương đều đầy, vài giờ tới sẽ mất khoảng " + num(d.lost) + " " + resName(d.resource)],
  chests_held: (d) => [REST, "Giữ lại " + d.count + " rương chưa nhận vì kho sắp tràn, nhận khi có chỗ hoặc khi túi lính sắp đầy"],
  forge: () => [MAKE, "Bắt đầu chế một món trang bị"],
  build_rejected: (d) => [MAKE, "Game từ chối xây công trình " + d.build_id + code(d)],

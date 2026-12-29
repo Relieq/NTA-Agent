@@ -238,6 +238,14 @@ class BuildOrder:
     # is already in the build queue (client rule getBtQueues().has('id', id)) — not that the
     # queue is busy, so only that id waits (until it changes level / hold_s), the rest go on.
     _inq: dict = field(default_factory=dict)
+    # Storage relief (last resort, see ``storage_relief``): only while chests go to waste
+    bags_full_source: object = None    # callable -> bool (ClaimTreasures.bags_full)
+    cereal_wanted_source: object = None  # callable -> cereal a revive / recruit waits for
+    pawn_cost_source: object = None    # callable -> {pawn_id: base cost} of THIS match
+    relief_every_s: float = 6 * 3600.0
+    relief_check_s: float = 300.0    # between two looks that found nothing to raise
+    _relief_next: float = 0.0
+    _relief_why: object = None         # detail of the pending relief upgrade
 
     # Global (not per-build) queue conditions: the drill/recruit task holds the
     # build slot but isn't always synced into our build_queue, so the pre-check
@@ -325,9 +333,54 @@ class BuildOrder:
             skip = list(skip or []) + list(self._inq)
         self._pending = next_build_action(state, cfg, seq, self._blocked, skip=skip,
                                           room_type=rt)
+        if self._pending is None:
+            self._pending = self._relief(state, cfg, actions, seq, skip)
         self._city = state.main_city_index
         self._state_ref = state
         return self._pending is not None
+
+    def _relief(self, state, cfg, actions, seq, skip):
+        """Nothing else can be built: raise a storage if resources and chests go to waste.
+        A storage the player put in ``skip`` counts too — there it grows ONLY this way."""
+        self._relief_why = None
+        now = self._now()
+        if now < self._relief_next:
+            return None
+        try:
+            if self.bags_full_source is None or not self.bags_full_source():
+                return None
+        except Exception:
+            return None
+        from nta_agent.execution.storage_relief import relief_upgrade
+        order = seq or sorted(set(cfg.in_city_build_ids(state.room_type))
+                              | {b.id for b in state.builds})
+        found = relief_upgrade(
+            state, cfg, order, skip=skip or (), blocked=self._blocked,
+            cereal_spend=lambda: self._cereal_spend(state, cfg, actions))
+        if found is None or found[0].build_id in self._inq:
+            self._relief_next = now + self.relief_check_s
+            return None
+        action, why = found
+        self._relief_next = now + self.relief_every_s
+        self._relief_why = {"build_id": action.build_id, "level": action.up.level, **why}
+        return action
+
+    def _cereal_spend(self, state, cfg, actions) -> float:
+        """Cereal about to be used by soldiers; endless while a revive / recruit waits for it."""
+        wanted = int(self.cereal_wanted_source() or 0) if self.cereal_wanted_source else 0
+        if wanted:
+            return float("inf")
+        lev = getattr(self.profile, "leveling", None) or {}
+        if not lev.get("enabled"):
+            return 0
+        from nta_agent.execution.level_trip import step_cost
+        from nta_agent.execution.storage_relief import leveling_spend
+        costs = self.pawn_cost_source() if self.pawn_cost_source else {}
+        target = max([int(lev.get("target_lv") or 0)]
+                     + [int(g.get("target_lv") or 0) for g in lev.get("groups") or []])
+        rows = cfg.table("pawnAttr")
+        return leveling_spend(actions.get_player_armys(), target, state.resources.exp_book,
+                              lambda p: step_cost(rows, p, costs))
 
     def act(self, actions: Actions) -> None:
         action = self._pending
@@ -340,6 +393,9 @@ class BuildOrder:
             else:
                 actions.upgrade_build(action.build.index, uid=action.build.uid)
             self._streak = 0   # accepted: the queue was free after all
+            if self._relief_why and self.on_event:
+                self.on_event("storage_relief", self._relief_why)
+            self._relief_why = None
         except Exception as e:
             ecode = str(e).split("ecode.")[-1][:6] if "ecode." in str(e) else ""
             what = ({"kind": "construct", "build_id": action.build_id}
@@ -2167,6 +2223,13 @@ class ClaimTreasures:
     _last_poll: float = 0.0
     _held: list = field(default_factory=list)   # chests waiting for storage room
     _wait: bool = False           # chests were left in the bags at the last look
+    _forced_at: float = 0.0       # when chests were last claimed at a loss (bags full)
+
+    def bags_full(self, within_s: float = 1800.0) -> bool:
+        """Storage AND the soldiers' bags were full a moment ago: chests went to waste."""
+        import time as _time
+        now = float((self.clock or _time.time)())
+        return bool(self._forced_at) and now - self._forced_at < within_s
 
     @staticmethod
     def _pending(armies) -> list[dict]:
@@ -2235,7 +2298,7 @@ class ClaimTreasures:
             self._keep(actions, [], False)
             return False
         if storage and all(c.opened for c in chests_of(self._armies)):
-            claim, hold = split(self._armies, *storage, self._bag_cap)
+            claim, hold, _ = split(self._armies, *storage, self._bag_cap)
             if not claim:
                 self._keep(actions, hold, True)
                 return False
@@ -2269,7 +2332,10 @@ class ClaimTreasures:
                     [t for t in targets if t["auid"] in closed]))
             except Exception:
                 pass
-        claim, hold = split(armies, *storage, self._bag_cap)
+        claim, hold, forced = split(armies, *storage, self._bag_cap)
+        if forced:
+            import time as _time
+            self._forced_at = float((self.clock or _time.time)())
         unread = {c.auid for c in chests_of(armies) if not c.opened}
         partial = {c.auid for c in hold} | unread
         whole = [t for t in targets if t["auid"] not in partial]
