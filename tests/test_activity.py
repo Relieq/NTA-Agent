@@ -119,7 +119,7 @@ def test_land_view_encodes_kind_and_level(tmp_path):
     cells[_i(301, 300)], cells[_i(302, 300)], cells[_i(303, 300)] = 2, 3, 4
     world = WorldMap({"maps_1": cells}, rows)
     cfg = SimpleNamespace(forts_path=tmp_path / "forts.json", snapshot_path=tmp_path / "s.json",
-                          pending_forts_path=tmp_path / "p.json", commands_path=tmp_path / "c",
+                          pending_forts_path=tmp_path / "p.json", pending_cities_path=tmp_path / "pc.json", commands_path=tmp_path / "c",
                           commands_done_path=tmp_path / "d")
     cfg.forts_path.write_text(json.dumps({"owned_cells": [[300, 300]], "frontier": []}))
     v = server.read_land_view(cfg, world)

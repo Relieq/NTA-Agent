@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 from nta_agent.dashboard.data import read_json_array, read_state, tail_events
 from nta_agent.dashboard.names import build_label, load_build_names
 from nta_agent.dashboard.page import INDEX_HTML
+from nta_agent.runtime import city_queue
 from nta_agent.runtime.commands import append_command
 from nta_agent.runtime.config import RuntimeConfig
 
@@ -744,6 +745,11 @@ def read_forts_view(cfg) -> dict:
             "threats": data.get("threats") or [],
             "threat_summary": data.get("threat_summary") or {"count": 0},
             "pending": _read_pending_forts(cfg),
+            "res_sites": data.get("res_sites") or [],     # [x, y, building id, extra per hour]
+            "res_count": data.get("res_count") or {}, "res_kinds": data.get("res_kinds") or {},
+            "res_building": data.get("res_building") or [],
+            "res_pending": [{**r, "x": r["index"] % 600, "y": r["index"] // 600}
+                            for r in city_queue.load(cfg.pending_cities_path)],
             # forts under construction (sent, not built yet) + when that was read
             "building": data.get("building") or [], "scanned_at": data.get("scanned_at")}
 
@@ -897,6 +903,71 @@ def confirm_leveling(cfg) -> dict:
         return {"ok": False, "error": "chưa có đề xuất (agent phải đang chạy)"}
     buffers.approve(cfg.buffers_path)
     return {"ok": True, **read_leveling(cfg)}
+
+
+def order_city(cfg, index) -> dict:
+    """The player wants the resource building this cell's land takes: checked against the
+    agent's last scan, then queued (the ``ResourceBuild`` rule sends it)."""
+    fv = read_forts_view(cfg)
+    site = next((s for s in fv["res_sites"] if int(s[1]) * 600 + int(s[0]) == index), None)
+    if site is None:
+        return {"ok": False, "error": "không xây được ở ô này: phải là ô trống của bạn, "
+                                      "có tài nguyên và từ cấp 2"}
+    bid = int(site[2])
+    ordered = [r for r in fv["res_pending"] if r["id"] == bid and r["index"] != index]
+    cap = int((fv["res_kinds"].get(str(bid)) or {}).get("cap") or 0)
+    if cap and int(fv["res_count"].get(str(bid)) or 0) + len(ordered) >= cap:
+        return {"ok": False, "error": f"đã đủ {cap} công trình loại này"}
+    if any(p["index"] == index for p in fv["pending"]):
+        return {"ok": False, "error": "ô này đang chờ xây Cứ Điểm"}
+    city_queue.add(cfg.pending_cities_path, index, bid)
+    return {"ok": True, "index": index, "id": bid}
+
+
+def cancel_city(cfg, index) -> dict:
+    """Drop a map building still waiting, or ask the agent to stop one under construction."""
+    from nta_agent.runtime import fort_queue
+    if city_queue.remove(cfg.pending_cities_path, index):
+        return {"ok": True, "sent": False}
+    if index in fort_queue.load(cfg.pending_forts_path):
+        fort_queue.remove(cfg.pending_forts_path, index)
+        return {"ok": True, "sent": False}
+    fv = read_forts_view(cfg)
+    if not any(b.get("index") == index for b in fv["building"] + fv["res_building"]):
+        return {"ok": False, "error": "ô này không có công trình đang xây"}
+    append_command(cfg.commands_path, {"action": "cancel_city", "index": index})
+    return {"ok": True, "sent": True}
+
+
+def read_build_queue(cfg) -> dict:
+    """For the queue panel: what cancelling each running step gives back (the game's own
+    rule: the price of the level before) and the buildings the player told to leave alone."""
+    from nta_agent.data.config import GameConfig, parse_cost
+    try:
+        rows = GameConfig.load().table("buildAttr")
+    except (OSError, ValueError):
+        rows = {}
+    refund = {}
+    for q in read_state(cfg.snapshot_path).get("build_queue") or []:
+        lv = int(q.get("lv", 0) or 0)
+        row = rows.get(int(q.get("id", 0) or 0) * 1000 + lv - 2) if lv > 1 else None
+        refund[str(q.get("uid"))] = parse_cost((row or {}).get("up_cost", ""))
+    names = load_build_names()
+    return {"refund": refund, "held": [{"id": i, "name": build_label(names, i)}
+                                       for i in sorted(city_queue.held(cfg.held_builds_path))]}
+
+
+def cancel_build(cfg, uid, lv) -> dict:
+    """Ask the agent to stop one in-city construction, exactly the step the player saw."""
+    q = next((q for q in read_state(cfg.snapshot_path).get("build_queue") or []
+              if str(q.get("uid")) == uid and int(q.get("lv", 0) or 0) == lv), None)
+    if q is None:
+        return {"ok": False, "error": "công trình đã xong hoặc không còn trong hàng đợi"}
+    main = int(read_state(cfg.snapshot_path).get("main_city_index") or 0)
+    append_command(cfg.commands_path, {"action": "cancel_build", "uid": uid, "lv": lv,
+                                       "build_id": int(q.get("id", 0) or 0),
+                                       "index": int(q.get("index", 0) or 0) or main})
+    return {"ok": True}
 
 
 def _read_pending_forts(cfg) -> list:
@@ -1430,6 +1501,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, read_territory_view(cfg))
         elif parsed.path == "/api/activity":
             self._json(200, read_activity(cfg))
+        elif parsed.path == "/api/build/queue":
+            self._json(200, read_build_queue(cfg))
         elif parsed.path == "/api/land":
             self._json(200, read_land_view(cfg))
         elif parsed.path == "/api/forts":
@@ -1656,6 +1729,25 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError, TypeError):
                     pass
             r = dig_command(cfg, op, body)
+            self._json(200 if r["ok"] else 400, r)
+            return
+        if parsed.path in ("/api/city/build", "/api/city/cancel", "/api/build/cancel",
+                           "/api/build/release"):
+            body = self._body()
+            if body is None:
+                return
+            try:
+                if parsed.path == "/api/city/build":
+                    r = order_city(cfg, int(body["index"]))
+                elif parsed.path == "/api/city/cancel":
+                    r = cancel_city(cfg, int(body["index"]))
+                elif parsed.path == "/api/build/cancel":
+                    r = cancel_build(cfg, str(body["uid"]), int(body["lv"]))
+                else:
+                    city_queue.release(cfg.held_builds_path, int(body["id"]))
+                    r = {"ok": True}
+            except (ValueError, TypeError, KeyError):
+                r = {"ok": False, "error": "yêu cầu không hợp lệ"}
             self._json(200 if r["ok"] else 400, r)
             return
         if parsed.path == "/api/forts/build":

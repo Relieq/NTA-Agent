@@ -8,7 +8,7 @@ export function storageView(st, now, { nm, num, dur }) {
  if (st.error) return { head: "Không tính được", note: st.error, tone: "warn", stores: [], at };
  const stage = String(st.stage || ""), build = stage.startsWith("build:") ? nm(Number(stage.slice(6))) : "";
  const idle = !stage, waiting = st.wait_until > now;
- const busy = build ? "đang ưu tiên " + build : { queue: "hàng đợi xây đang đầy", fort: "đang ưu tiên Cứ Điểm", craft: "đang dành tài nguyên để rèn" }[stage] || "";
+ const busy = build ? "đang ưu tiên " + build : { queue: "hàng đợi xây đang đầy", fort: "đang ưu tiên Cứ Điểm", city: "đang ưu tiên công trình tài nguyên", craft: "đang dành tài nguyên để rèn" }[stage] || "";
  const stores = (st.stores || []).map((s) => {
   const res = RES[s.resource], c = s.checks || {};
   const checks = [

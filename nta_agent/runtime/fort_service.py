@@ -81,6 +81,38 @@ class FortService:
         self._advice_key = key
         return self._advice
 
+    def rescan(self) -> None:
+        """Something was built or cancelled: read our land again on the next tick."""
+        self._last_scan = None
+
+    def _resource_view(self, state, zone, owned, cities, building) -> dict:
+        """Farms / sawmills / quarries: where one may stand and what it adds, how many there
+        are, and what the game asks for one."""
+        from nta_agent.data.config import GameConfig
+        from nta_agent.execution import resource_city as rc
+        from nta_agent.execution.caps import CITY_COUNT_EFFECT, policy_effect
+        try:
+            config = self._config = getattr(self, "_config", None) or GameConfig.load()
+            byte = {int(r["byte_id"]): int(i) for i, r in config.table("city").items()}
+            count = {str(b): 0 for b in rc.RESOURCE_CITIES}
+            for b in [byte.get(int(t)) for t in cities.values()] + [q["id"] for q in building]:
+                if str(b) in count:
+                    count[str(b)] += 1
+            sites = []
+            world = self._world() if self.outlook is not None else None
+            if self.outlook is not None:      # the map was recognised (see _advise)
+                for c in zone:
+                    land = world.land(c)
+                    b = rc.for_land(config, land.get("type"), land.get("lv"))
+                    if b:
+                        sites.append([c % self.map_width, c // self.map_width, b,
+                                      rc.gain(config, b, land)])
+            return {"res_count": count, "res_sites": sites, "res_building": building,
+                    "res_kinds": rc.kinds(config, policy_effect(state, config, CITY_COUNT_EFFECT))}
+        except Exception as e:      # optional: the rest of the scan goes on
+            sys.stderr.write(f"[fort] resource buildings unknown: {e}\n")
+            return {}
+
     def rich_steps(self) -> dict:
         """{cell: steps to the nearest rich cell ahead}; empty until the first scan."""
         return self.outlook.steps if self.outlook is not None else {}
@@ -123,15 +155,17 @@ class FortService:
             fort_indices = sorted(fort_set)
             # Forts under construction: sent (so no longer in pending_forts) but not a
             # city yet — without this the dashboard showed nothing for ~30 min.
-            building = []
+            building, res_building = [], []
             getq = getattr(self.actions, "get_bt_city_queues", None)
             if callable(getq):
                 try:
                     for q in getq() or []:
                         i = int(q.get("index", 0) or 0)
-                        if i in owned and i not in fort_set and int(q.get("id", 0) or 0) == FORT_BUILD_ID:
-                            building.append({"x": i % self.map_width, "y": i // self.map_width,
-                                             "index": i, "id": FORT_BUILD_ID,
+                        bid = int(q.get("id", 0) or 0)      # 0 = being pulled down
+                        if bid and i in owned and i not in fort_set:
+                            to = building if bid == FORT_BUILD_ID else res_building
+                            to.append({"x": i % self.map_width, "y": i // self.map_width,
+                                             "index": i, "id": bid,
                                              "surplus_s": int(q.get("surplusTime", 0) or 0) // 1000,
                                              "need_s": int(q.get("needTime", 0) or 0) // 1000})
                 except Exception as e:  # optional: never block the scan
@@ -150,7 +184,8 @@ class FortService:
             # Every cell a fort may stand on, and the few worth a slot (rich land ahead).
             cap = self._max_forts()
             planned = {int(b["index"]) for b in building} | {int(i) for i in self._pending() or ()}
-            taken = {int(i) for i in cities} | set(fort_indices) | planned
+            taken = ({int(i) for i in cities} | set(fort_indices) | planned
+                     | {b["index"] for b in res_building})
             zone = fort_zone(main, owned, taken, map_width=mw, radius=self.radius)
             ally = set(m.get("ally_cells", ())) | set((m.get("ally_cities") or {}).keys())
             value = self._advise(main, owned, set(fort_indices) | planned, zone, enemy, ally, cap)
@@ -176,6 +211,7 @@ class FortService:
                        "fort_rich": [value["serves"].get(c, 0) for c in zone],
                        "fort_count": len(fort_indices) + len(building),  # building counts to the cap
                        "building": building,
+                       **self._resource_view(state, zone, owned, cities, res_building),
                        "forts": fort_coords, "fort_cap": cap,
                        # every building of ours on the map with its city byte (1 main,
                        # 2 fort, 3-5 farm/mill/quarry) — shown on the map, never a fort

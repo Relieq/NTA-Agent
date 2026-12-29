@@ -11,6 +11,7 @@ from pathlib import Path
 from nta_agent.execution.armies import army_view
 from nta_agent.execution.decisions import pending_decisions
 from nta_agent.execution.equipment import pawn_equipment
+from nta_agent.runtime import city_queue
 from nta_agent.runtime.commands import mark_done, read_pending
 
 _TRACK_TP = {"pawn": 2, "policy": 1, "equip": 3}
@@ -39,6 +40,7 @@ class DecisionService:
         self._on_event = on_event or (lambda *a: None)
         self.armies_every = armies_every
         self._armies_counter = 0
+        self.map_changed = lambda: None   # runner: scan our land again now
         self.profile = profile  # shared live Profile for profile_edit commands
         from nta_agent.runtime.rename_queue import RenameQueue
         self.renames = RenameQueue(getattr(cfg, "pending_renames_path", None)
@@ -160,6 +162,23 @@ class DecisionService:
             # AddAreaBuild (which rejects it with ecode.500009).
             from nta_agent.runtime.fort_service import FORT_BUILD_ID
             self.actions.create_city(int(cmd["index"]), FORT_BUILD_ID)
+            return
+        if action == "cancel_city":
+            self.actions.cancel_create_city(int(cmd["index"]))
+            self.map_changed()
+            return
+        if action == "cancel_build":
+            # like the game: only if that very step is still running
+            uid, lv, bid = str(cmd["uid"]), int(cmd["lv"]), int(cmd["build_id"])
+            if not any(str(q.get("uid")) == uid and int(q.get("lv", 0) or 0) == lv
+                       for q in self.actions.build_queue()):
+                raise ValueError("công trình đã xong hoặc không còn trong hàng đợi")
+            city_queue.hold(self.cfg.held_builds_path, bid)   # first: or it is redone at once
+            try:
+                self.actions.cancel_build(int(cmd["index"]), uid)
+            except Exception:
+                city_queue.release(self.cfg.held_builds_path, bid)
+                raise
             return
         if action == "smelt":
             # confirmed by the player on the dashboard (never on the agent's own)

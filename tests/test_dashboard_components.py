@@ -103,8 +103,8 @@ def test_map_keeps_its_marks_and_layers():
     _has(m, "getContext", "setLineDash", "[1, 2, 5, 10, 20, 25, 50, 100]", "Math.min(60", "getBoundingClientRect")
     _has(m, "allyCities", "enemyCities", "wall(")         # only cities and forts are outlined
     _has(m, "marches(", "rally", "names(")
-    _has(t, "owned_cells", "enemy_cells", "ally_cells", "frontier", "fort_zone", "own_buildings", "xưởng gỗ")
-    _has(t, "Cứ Điểm đang xây", "Cứ Điểm chờ xây", "Về thành chính", "site:true")
+    _has(t, "owned_cells", "enemy_cells", "ally_cells", "frontier", "fort_zone", "own_buildings", "Xưởng Cưa")
+    _has(t, " đang xây", " chờ xây", "/api/city/build", "/api/city/cancel", "Về thành chính", "site:true")
     _has(m, "d.sites", "on.rich")
     _has(t, "fort_rich", "mở hướng", "Nên xây tiếp ở đâu", "goSite(")
     _has(t, "/api/forts/build", "Xây Cứ Điểm ở đây", "whyCell(", "surplus_s")

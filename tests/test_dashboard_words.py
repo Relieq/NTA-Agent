@@ -79,13 +79,13 @@ def test_events_in_words_and_unknown_ones_are_not_hidden():
       out.route=e('route',{armies:['17'],dest_xy:[1,2],stops_xy:[[3,4]],attack:true});
       out.refused=e('occupy_refused',{ecode:'500081',target_xy:[1,2]});
       out.trip=e('level_trip',{army:'Đội 1',pawns:2,stay_min:50});
-      out.err=e('decision_error',{reason:'hết vàng'}); out.obj=e('new_thing',{a:1});
+      out.err=e('some_new_error',{reason:'hết vàng'}); out.obj=e('new_thing',{a:1});
       out.broken=e('route',null); out.sum=e('error_summary',{total:3,by_ecode:{'500019:':3}});
       out.tick=W.eventLine({kind:'tick',i:4,fired:['occupy']});
     """)
     assert out["route"] == ["Di chuyển", "Đội 1 đi đánh (1, 2), dừng ở (3, 4)"]
     assert "đã đủ số đội" in out["refused"][1] and "50 phút" in out["trip"][1]
-    assert out["err"] == ["Lỗi", "decision_error: hết vàng"]
+    assert out["err"] == ["Lỗi", "some_new_error: hết vàng"]
     assert out["obj"] == ["Khác", 'new_thing: {"a":1}']
     assert out["broken"][0] == "Di chuyển"
     assert "500019 3 lần" in out["sum"][1] and out["tick"][1] == "Lượt 4: occupy"

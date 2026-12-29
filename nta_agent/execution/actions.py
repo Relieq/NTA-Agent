@@ -179,6 +179,22 @@ class Actions:
         return self._with_output("game/HD_CreateCity", "output",
                                     {"index": int(index), "id": int(build_id)})
 
+    def cancel_create_city(self, index: int) -> dict:
+        """Stop a city-type structure under construction (GAME_HD_CancelCreateCity{index});
+        the game gives nothing back."""
+        return self.session.request("game/HD_CancelCreateCity", {"index": int(index)})
+
+    def build_queue(self) -> list[dict]:
+        """In-city constructions running now, as the state knows them."""
+        return list(self._state.build_queue or [])
+
+    def cancel_build(self, index: int, uid: str) -> dict:
+        """Stop an in-city construction / upgrade (GAME_HD_CancelBT{index, uid}) ->
+        ``{output, queues}``, applied at once. An upgrade refunds part of its price."""
+        reply = self.session.request("game/HD_CancelBT", {"index": int(index), "uid": str(uid)})
+        self._apply_result(reply, queue="build")
+        return reply
+
     def get_alliance(self, alliance_uid: str) -> dict:
         """An alliance's info incl. ``members[{uid, nickname, job, ...}]``
         (GAME_HD_GetAlliance{uid}) — its members are our allies."""
