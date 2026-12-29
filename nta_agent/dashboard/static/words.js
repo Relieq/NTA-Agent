@@ -107,7 +107,7 @@ const EVENTS = {
  forge_recast: (d) => [MAKE, "Rèn lại một món, tốn " + (d.free ? "0" : d.iron) + " sắt" + (d.fixator ? " và " + d.fixator + " máy cố định" : "")],
  storage_relief: (d) => [MAKE, "Nâng " + (d.build_id === 2002 ? "Kho Lương" : "Kho") + " lên cấp " + d.level + (d.need ? " vì lính cần " + num(d.need) + " lương một lượt, nhiều hơn sức chứa" : " vì kho và túi rương đều đầy, vài giờ tới sẽ mất khoảng " + num(d.lost) + " " + resName(d.resource))],
  rich_kept: (d) => [REST, "Để dành " + d.cells + " ô giàu tài nguyên tới khi thể lực hồi, vì đánh lúc này không được rương"],
- chests_held: (d) => [REST, "Giữ lại " + d.count + " rương chưa nhận vì kho sắp tràn, nhận khi có chỗ hoặc khi túi lính sắp đầy"],
+ chests_held: (d) => [REST, "Giữ lại " + d.count + " rương chưa nhận để kho không bị đầy, nhận khi kho có chỗ hoặc khi túi lính sắp đầy"],
  forge: () => [MAKE, "Bắt đầu chế một món trang bị"],
  build_rejected: (d) => [MAKE, "Game từ chối xây công trình " + d.build_id + code(d)],
  city_building: (d) => [MAKE, "Bắt đầu xây " + cityName(d.id) + " tại " + cell(d.index)],

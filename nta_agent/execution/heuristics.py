@@ -2460,7 +2460,7 @@ class ClaimTreasures:
     """Open + claim treasures earned from occupying cells (deterministic).
 
     A pawn with a non-empty ``treasures`` field has a pending chest. Every chest is opened
-    (that only reveals it); one that would mostly overflow storage is claimed later — see
+    (that only reveals it); one that would fill storage up is claimed later — see
     ``chest_hold``. Capped at the current chest budget. Best-effort: a batch error (e.g.
     already-opened) never blocks the loop.
     """
@@ -2476,6 +2476,7 @@ class ClaimTreasures:
     _held: list = field(default_factory=list)   # chests waiting for storage room
     _wait: bool = False           # chests were left in the bags at the last look
     _forced_at: float = 0.0       # when chests were last claimed at a loss (bags full)
+    _together: dict = field(default_factory=dict)   # cell index -> armies standing there
 
     def bags_full(self, within_s: float = 1800.0) -> bool:
         """Storage AND the soldiers' bags were full a moment ago: chests went to waste."""
@@ -2516,7 +2517,7 @@ class ClaimTreasures:
         # Cheap gate: only fetch armies when the server flags a new treasure.
         import time as _time
 
-        from nta_agent.execution.chest_hold import MAX_WASTE, chests_of, split, waste
+        from nta_agent.execution.chest_hold import chests_of, fits
         player = (state.raw or {}).get("player", {}) or {}
         now = float((self.clock or _time.time)())
         storage = self._storage(state)
@@ -2531,7 +2532,7 @@ class ClaimTreasures:
                 return False
         elif self._wait and now - self._last_poll < self.hold_every_s:
             # the flag stays on while chests wait: no fetch every tick, unless one fits now
-            if not (storage and any(waste(c, *storage) <= MAX_WASTE for c in self._held)):
+            if not (storage and any(fits(c, *storage) for c in self._held)):
                 return False
         self._last_poll = now
         try:
@@ -2545,16 +2546,25 @@ class ClaimTreasures:
             targets = targets[:budget]
         uids = {t["auid"] for t in targets}
         self._armies = [a for a in armies or [] if str(a.get("uid")) in uids]
+        self._together = {}
+        for a in armies or []:
+            i = int(a.get("index") or 0)
+            self._together[i] = self._together.get(i, 0) + 1
         self._state = state
         if not targets:
             self._keep(actions, [], False)
             return False
         if storage and all(c.opened for c in chests_of(self._armies)):
-            claim, hold, _ = split(self._armies, *storage, self._bag_cap)
+            claim, hold, _ = self._split(self._armies, state, storage)
             if not claim:
                 self._keep(actions, hold, True)
                 return False
         return True
+
+    def _split(self, armies, state, storage):
+        from nta_agent.execution.chest_hold import split
+        return split(armies, *storage, self._bag_cap, together=self._together,
+                     more=state.unlimited_stamina or state.resources.stamina > 0)
 
     def _keep(self, actions, hold, wait) -> None:
         if len(hold) > len(self._held) and self.on_event:
@@ -2563,7 +2573,7 @@ class ClaimTreasures:
         actions.held_chests = list(hold)   # a dismissal claims these first (Actions)
 
     def act(self, actions: Actions) -> None:
-        from nta_agent.execution.chest_hold import chests_of, merge_opened, split
+        from nta_agent.execution.chest_hold import chests_of, merge_opened
         armies, self._armies = self._armies, None
         state, self._state = self._state, None
         targets = self._pending(armies)
@@ -2584,7 +2594,7 @@ class ClaimTreasures:
                     [t for t in targets if t["auid"] in closed]))
             except Exception:
                 pass
-        claim, hold, forced = split(armies, *storage, self._bag_cap)
+        claim, hold, forced = self._split(armies, state, storage)
         if forced:
             import time as _time
             self._forced_at = float((self.clock or _time.time)())
@@ -2619,8 +2629,8 @@ class ClaimTasks:
     progress is stale). Tasks without a known target (``show_progress`` 0 / not in
     the tables) are attempted once per sweep and retried when the task SET changes.
 
-    Like the chests, a reward of only cereal / timber / stone that would mostly overflow
-    storage waits for room, but at most ``HOLD_S``: claiming it may open the next task. The
+    Like the chests, a reward of only cereal / timber / stone that would overflow storage
+    waits for room, but at most ``HOLD_S``: claiming it may open the next task. The
     wait is written down (``hold_path``) so that a restart does not begin it again.
     """
     HOLD_S: ClassVar[float] = 3600.0
@@ -2777,7 +2787,7 @@ class ClaimTasks:
 
     # ---- a reward storage has no room for --------------------------------- #
     def _wasteful(self, state: GameState, kind: str, task: dict) -> bool:
-        from nta_agent.execution.chest_hold import MAX_WASTE, Chest, waste
+        from nta_agent.execution.chest_hold import Chest, waste
         storage, cfg = ClaimTreasures._storage(state), self._cfg()
         if not storage or not cfg:
             return False
@@ -2791,7 +2801,7 @@ class ClaimTasks:
         if not parts or any(len(p) < 3 or p[0] not in names for p in parts):
             return False                     # also holds iron, books, ...: never waits
         basic = {names[p[0]]: p[2] for p in parts}
-        return waste(Chest(0, "", "", "", basic), *storage) > MAX_WASTE
+        return waste(Chest(0, "", "", "", basic), *storage) > 0
 
     def _note_held(self, state: GameState, tasks, now: float) -> None:
         """Start the clock of each reward that does not fit; forget those that fit or are gone.

@@ -33,7 +33,7 @@ def test_only_the_chest_whose_resource_is_full_waits():
 
 def test_chests_are_counted_together_not_each_alone():
     a = _army(*[_chest(f"c{i}", (1, 400)) for i in range(4)])
-    claim, hold = _split(a, {"cereal": 200, "timber": 0, "stone": 0})
+    claim, hold = _split(a, {"cereal": 50, "timber": 0, "stone": 0})
     assert len(claim) == 2 and len(hold) == 2
 
 
@@ -41,10 +41,43 @@ def test_a_chest_without_basic_resources_is_always_claimed():
     assert _split(_army(_chest("iron", (9, 5))), FULL) == (["iron"], [])
 
 
-def test_a_small_loss_is_accepted():
+def test_chests_never_fill_storage_up():
+    # user 2026-12-29: with bag places left, nothing may be lost and production needs room too
     a = _army(_chest("c", (1, 400)))
-    assert _split(a, {"cereal": 700, "timber": 0, "stone": 0})[0] == ["c"]      # 25% lost
-    assert _split(a, {"cereal": 750, "timber": 0, "stone": 0})[1] == ["c"]      # 37% lost
+    assert _split(a, {"cereal": 500, "timber": 0, "stone": 0})[0] == ["c"]      # up to 90%
+    assert _split(a, {"cereal": 501, "timber": 0, "stone": 0})[1] == ["c"]
+
+
+def test_a_chest_of_two_resources_waits_until_both_fit():
+    a = _army(_chest("c", (1, 100), (2, 300)))
+    assert _split(a, {"cereal": 0, "timber": 700, "stone": 0})[1] == ["c"]
+    assert _split(a, {"cereal": 950, "timber": 0, "stone": 0})[1] == ["c"]
+    assert _split(a, {"cereal": 0, "timber": 0, "stone": 1000})[0] == ["c"]     # stone: not in it
+
+
+def test_no_place_is_freed_when_no_chest_can_be_won():
+    a = _army(*[_chest(f"c{i}", (1, 400)) for i in range(6)], pawns=2)          # bags full
+    claim, hold, forced = split([a], FULL, CAPS, lambda _id: 3, more=False)
+    assert claim == [] and len(hold) == 6 and forced == 0
+    assert split([a], FULL, CAPS, lambda _id: 3)[2] == 2
+
+
+def test_armies_fighting_together_share_the_next_chests():
+    # 27 places, 20 chests: alone 9 must be free, in a group of five 4 are enough
+    a = _army(*[_chest(f"c{i}", (1, 400)) for i in range(20)])
+    assert split([a], FULL, CAPS, lambda _id: 3)[2] == 2
+    assert split([a], FULL, CAPS, lambda _id: 3, together={5: 5})[2] == 0
+
+
+def test_the_rule_frees_no_place_without_stamina():
+    chests = [_chest(f"c{i}", (1, 400)) for i in range(27)]
+    for stamina, free, claimed in ((0, False, 0), (5, False, 9), (0, True, 9)):
+        act, st = _Acts(_army(*chests)), _state()
+        st.resources.stamina, st.unlimited_stamina = stamina, free
+        rule = _rule([1000.0])
+        if rule.applies(st, act):
+            rule.act(act)
+        assert len(act.calls) == claimed and rule.bags_full() == bool(claimed)
 
 
 def test_a_chest_with_iron_or_books_is_claimed_even_when_storage_is_full():

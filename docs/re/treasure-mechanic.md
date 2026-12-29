@@ -79,6 +79,8 @@ as the data allows now.
 - `HD_ClaimTreasure{auid, puid, uid}` claims ONE chest (chests of one army can be split).
 - A soldier carries `pawnBase.bag_cap` chests (0-3); chests that find no place are lost, and
   a dead or dismissed soldier takes its chests along.
-- So `execution/chest_hold.py`: open all, claim a chest while at most 25% of its basic
-  resources would be lost or it also holds iron/books/scrolls/fixators, keep the rest; an army with under 1/3 of its bag places free
-  claims its least wasteful chests; a dismissal claims that soldier's chests first.
+- So `execution/chest_hold.py`: open all, claim a chest while storage stays at or under 90% of
+  the cap (room for production) or when it also holds iron/books/scrolls/fixators, keep the
+  rest. While stamina is left an army keeps places free for the next cell: 2 x 10 chests /
+  armies standing together (the engine deals an army at most twice the average), at most 1/3
+  of its places; short of that it claims its least wasteful chests; a dismissal claims that soldier's chests first.
