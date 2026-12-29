@@ -22,9 +22,10 @@ How each is judged (from the game client, ``index.js``):
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
+
+from nta_agent.fileswap import swap_in
 
 NAMES = ("gold", "token", "wheel", "newbie")
 WHEEL_DAILY_FREE = 10         # engine checkCanWheel: free spins per day (wheelCurrCount < 10)
@@ -63,7 +64,7 @@ class FreeRewards:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
             tmp.write_text(json.dumps(self._d, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self.path)
+            swap_in(tmp, self.path)
         except OSError:
             pass
 

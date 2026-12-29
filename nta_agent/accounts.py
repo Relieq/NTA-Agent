@@ -12,12 +12,12 @@ wrong account would be played.
 from __future__ import annotations
 
 import json
-import os
 import re
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from nta_agent import paths
+from nta_agent.fileswap import swap_in
 
 MAIN = paths.MAIN_ACCOUNT
 
@@ -84,7 +84,7 @@ def _save(accounts: list[Account]) -> None:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps([asdict(a) for a in accounts], ensure_ascii=False, indent=1),
                    encoding="utf-8")
-    os.replace(tmp, p)
+    swap_in(tmp, p)
 
 
 def get(account_id: str) -> Account:

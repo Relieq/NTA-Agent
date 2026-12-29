@@ -22,6 +22,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from nta_agent.fileswap import swap_in
+
 DOWNLOAD_PAGE = "https://nine-hk.twomiles.cn/download.html"
 CDN_MANIFEST = "https://jwm-global-file.twomiles.cn/hotUpdate/version/{v}/project.manifest"
 _UA = "Mozilla/5.0 (NTA-Agent game-update check)"
@@ -385,7 +387,7 @@ class GameUpdateService:
             self.store.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.store.with_suffix(".tmp")
             tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(self.store)
+            swap_in(tmp, self.store)
             return d
 
     def check(self) -> dict:

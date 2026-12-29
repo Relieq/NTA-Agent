@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 
 from nta_agent.execution.army_health import is_idle
+from nta_agent.fileswap import swap_in
 
 _ECODE = re.compile(r"ecode\.(\d+)")
 # busy / moved / slot races: try again later. Anything else (e.g. 500061 name
@@ -40,7 +41,7 @@ class RenameQueue:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.path)
+        swap_in(tmp, self.path)
 
     def add(self, uid: str, name: str) -> None:
         d = self.pending()

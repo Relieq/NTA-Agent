@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 from nta_agent.execution.army_health import is_idle
+from nta_agent.fileswap import swap_in
 
 _ECODE = re.compile(r"ecode\.(\d+)")
 TRANSIENT = {"500036", "500011", "500020", "500000"}   # busy / moved: try again later
@@ -41,7 +42,7 @@ class DismissQueue:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.path)
+        swap_in(tmp, self.path)
 
     def add(self, uid: str, scope: str, pawn_uids) -> None:
         d = self.pending()

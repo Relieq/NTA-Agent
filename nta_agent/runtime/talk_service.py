@@ -11,12 +11,12 @@ there, here ``f_<uid>``.
 from __future__ import annotations
 
 import json
-import os
 import time
 from collections import deque
 from pathlib import Path
 
 from nta_agent.execution.heroes import hero_card
+from nta_agent.fileswap import swap_in
 from nta_agent.runtime.commands import mark_done, read_pending
 
 ROUTES = ("game/OnChat", "lobby/OnFriendChat")
@@ -377,5 +377,5 @@ class TalkService:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+        swap_in(tmp, path)
         self._written = text

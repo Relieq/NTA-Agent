@@ -9,10 +9,11 @@ fed back into the digest so the brain remembers what it learned.
 from __future__ import annotations
 
 import json
-import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+from nta_agent.fileswap import swap_in
 
 
 @dataclass
@@ -94,7 +95,7 @@ class LessonStore:
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
             tmp.write_text(json.dumps([le.to_dict() for le in self._lessons],
                                       ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self.path)
+            swap_in(tmp, self.path)
         except OSError:
             pass
 

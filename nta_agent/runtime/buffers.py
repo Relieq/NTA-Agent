@@ -7,8 +7,9 @@ other shared files. Spec: docs/superpowers/specs/2026-09-25-buffer-leveling-desi
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
+
+from nta_agent.fileswap import swap_in
 
 
 def _default() -> dict:
@@ -28,7 +29,7 @@ def save(path, data: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
+    swap_in(tmp, p)
 
 
 def approve(path) -> dict:

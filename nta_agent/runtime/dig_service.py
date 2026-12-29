@@ -25,7 +25,6 @@ else holds makes it WAIT (never detour, never retarget).
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -33,6 +32,7 @@ from pathlib import Path
 from nta_agent.execution import dig_planner as dp
 from nta_agent.execution.dig_cost import CellCost, attr_lv
 from nta_agent.execution.mapchunk import chunk_id
+from nta_agent.fileswap import swap_in
 from nta_agent.runtime import fort_queue
 
 W = dp.W
@@ -60,7 +60,7 @@ def _write(path, data: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
+    swap_in(tmp, p)
 
 
 def main_block(main: int) -> list[int]:

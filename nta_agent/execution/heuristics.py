@@ -15,6 +15,7 @@ from typing import ClassVar, Protocol
 
 from nta_agent.execution.actions import Actions
 from nta_agent.execution.captcha import ANTI_CHEAT_ECODE, CaptchaRequired
+from nta_agent.fileswap import swap_in
 from nta_agent.state.schema import GameState
 
 
@@ -4399,7 +4400,6 @@ class SpareArmies:
         if self.advice_path is None:
             return
         import json as _json
-        import os as _os
         import time as _time
         from pathlib import Path as _Path
         p = _Path(self.advice_path)
@@ -4407,7 +4407,7 @@ class SpareArmies:
         tmp = p.with_suffix(p.suffix + ".tmp")
         tmp.write_text(_json.dumps({**data, "at": _time.time()}, ensure_ascii=False),
                        encoding="utf-8")
-        _os.replace(tmp, p)
+        swap_in(tmp, p)
 
     def _emit(self, kind, detail):
         if self.on_event:
