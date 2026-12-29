@@ -239,3 +239,51 @@ def test_a_recheck_tries_every_unfinished_task_not_only_the_first(monkeypatch):
             tried.append(act.calls[-1])
     assert ("guide", 1) in tried and ("guide", 2) in tried       # both got their turn
     assert len(tried) == 2                                        # and each only once
+
+
+def test_the_last_guide_task_leaves_the_list_once_claimed():
+    # live 2026-12-29: the reply after the LAST task has no "tasks" (protobuf drops an empty
+    # list), the task stayed listed as unclaimed although its reward had arrived
+    from types import SimpleNamespace
+
+    from nta_agent.execution.actions import Actions
+    st = _state(guide=[20100105])
+    ses = SimpleNamespace(state=st, request=lambda route, params: {
+        "rewards": {}, "todayTasks": [{"id": 5}]})
+    Actions(ses).claim_task(20100105)
+    assert st.raw["player"]["guideTasks"] == [] and st.raw["player"]["todayTasks"] == [{"id": 5}]
+
+
+def test_a_finished_task_whose_claim_failed_is_tried_again(monkeypatch):
+    import time
+    clock = [10_000.0]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    act = FakeActions(reject={1})
+    rule = ClaimTasks(config=_Cfg(), sweep_every=0)
+    st = _st([(1, 99)])
+    for _ in range(5):
+        if rule.applies(st, act):
+            rule.act(act)
+    assert act.calls == [("guide", 1)]                       # no hammering
+    row = rule.view(st)[0]
+    assert row["done"] and "COND_NOT_ENOUGH" in row["why"]   # and the dashboard says why
+    act.reject.clear()
+    clock[0] += 301
+    for _ in range(3):
+        if rule.applies(st, act):
+            rule.act(act)
+    assert act.calls == [("guide", 1)] * 2
+    assert rule.view(st)[0]["why"] == ""
+
+
+def test_a_task_reads_as_a_sentence():
+    import pytest
+
+    from nta_agent.data.config import GameConfig
+    if not (GameConfig().config_dir / "guideTask.json").exists():
+        pytest.skip("config tables not extracted")
+    st = _state(guide=[20100105, 20102601])
+    st.raw["player"]["guideTasks"][0]["progress"] = 1
+    rows = ClaimTasks().view(st)
+    assert rows[0] == {"kind": "guide", "text": "Chiếm 1 mảnh Đất Lv5", "done": True, "why": ""}
+    assert "{" not in rows[1]["text"] and "cityText" not in rows[1]["text"] and not rows[1]["done"]

@@ -5,7 +5,7 @@ import DecisionsPanel from "./DecisionsPanel.js";
 const { ref, computed } = window.Vue;
 const SMALL=[["iron","sắt"],["exp_book","sách kinh nghiệm"],["gold","vàng"],["fixator","máy cố định"],["up_scroll","quyển trục"],["stamina","thể lực"]];
 const FREE=[["gold","Vàng miễn phí"],["token","Token chiến"],["newbie","Gói tân thủ"]];
-const DAY=[["guide_tasks","Nhiệm vụ hướng dẫn"],["today_tasks","Nhiệm vụ hôm nay"],["other_tasks","Nhiệm vụ khác"]];
+const DAY=[["guide","Nhiệm vụ hướng dẫn"],["today","Nhiệm vụ hôm nay"],["other","Nhiệm vụ khác"]];   // by kind of state.tasks
 export default {
  components:{ DecisionsPanel }, emits:["go"],
  setup(){
@@ -39,7 +39,8 @@ export default {
    left:b.endAt ? b.endAt/1000-live.now : (b.surplusTime||0)/1000 })));
   const rewards=computed(()=>{ const nx=free.value.next||{}, w=(free.value.today||{}).wheel;
    return [["Vòng quay hôm nay",(w??"?")+" trên 10"],...FREE.map(([k,t])=>[t, !nx[k] ? "chưa rõ" : nx[k]<=live.now ? "tới lượt nhận" : "sau "+dur(nx[k]-live.now)]),
-    ...DAY.filter(([k])=>((S.value.player||{})[k]||0)>0).map(([k,t])=>[t,S.value.player[k]+" chưa nhận"])]; });
+    ...DAY.flatMap(([k,name])=>{ const all=(S.value.tasks||[]).filter(t=>t.kind===k), wait=all.filter(t=>t.done), go=all.length-wait.length;
+     return all.length ? [[name, [wait.length ? wait.length+" chờ nhận"+(wait.find(t=>t.why) ? " ("+wait.find(t=>t.why).why+")" : "") : "", go ? go+" đang làm" : ""].filter(Boolean).join(", "), all.map(t=>t.text).filter(Boolean).join("; ")]] : []; })]; });
   const saving=computed(()=>{ const c=S.value.chest_saving; return alive() && c && c.cells ? c : null; });
   const justRejected=computed(()=>rejected.value.filter(r=>live.now-r.ts<3600).length);
   return { live, num, dur, R, SMALL, stocks, fullNames, rows, n, head, recent, threat, defend, queue, S, rewards, justRejected, saving };
@@ -77,6 +78,6 @@ export default {
      <div v-for="(b,i) in queue" :key="i" class="li"><b>{{ b.name }} lên cấp {{ b.lv }}</b><br><span class="mu">{{ b.left>0 ? "Còn "+dur(b.left) : "Sắp xong" }}</span></div>
      <div v-if="queue.length<(S.build_queue_slots||0)" class="li mu">Còn trống {{ S.build_queue_slots-queue.length }} chỗ trong hàng đợi</div></section>
     <section class="pn"><h2 style="margin-bottom:8px">Phần thưởng và nhiệm vụ</h2>
-     <div v-for="r in rewards" :key="r[0]" class="li row apart" style="padding:8px 0"><span>{{ r[0] }}</span><span class="mu">{{ r[1] }}</span></div>
+     <div v-for="r in rewards" :key="r[0]" class="li row apart" style="padding:8px 0"><span>{{ r[0] }}<span v-if="r[2]" class="mu" style="display:block">{{ r[2] }}</span></span><span class="mu">{{ r[1] }}</span></div>
      <p class="mu end" style="padding-top:10px">Agent tự nhận các phần thưởng này.</p></section></div></div></div>`
 };

@@ -2630,6 +2630,7 @@ class ClaimTasks:
     _last_recheck: float = 0.0
     _state_ref: object = None   # the state of this tick (client-computed progress)
     _recheck_queue: list = field(default_factory=list)  # (kind, id) still to try this re-check
+    _refused: dict = field(default_factory=dict)  # (kind, id) -> why the last claim failed
 
     _KINDS = (("guideTasks", "guide"), ("otherTasks", "other"), ("todayTasks", "today"))
     _TABLE = (("guide", "guideTask"), ("other", "otherTask"), ("today", "todayTask"))
@@ -2748,6 +2749,8 @@ class ClaimTasks:
             self._last_recheck = now - self.recheck_s + self.first_recheck_s
         elif now - self._last_recheck >= self.recheck_s:
             self._last_recheck = now
+            # a finished one still listed was refused or got no answer: step 1 tries it again
+            self._seen -= {(k, t["id"]) for k, t in tasks if self._status(k, t) == "done"}
             opens = [(k, t) for k, t in tasks if self._status(k, t) == "open"]
             for kind, t in opens:
                 self._seen.discard((kind, t["id"]))
@@ -2769,8 +2772,47 @@ class ClaimTasks:
         self._cooldown = self.sweep_every
         try:
             claim(tid)
-        except Exception:  # "not complete" is the expected case — stay quiet, retry later
-            return
+            self._refused.pop((kind, tid), None)
+        except Exception as e:  # "not complete" is the expected case — stay quiet, retry later
+            self._refused[(kind, tid)] = str(e)[:160]
+
+    def view(self, state: GameState) -> list[dict]:
+        """The tasks for the dashboard: what each asks, how far it is, why a claim failed."""
+        self._state_ref = state
+        out = []
+        for key, kind in self._KINDS:
+            for t in self._tasks(state, key):
+                done = self._status(kind, t) == "done"
+                out.append({"kind": kind, "text": self._text(kind, t), "done": done,
+                            "why": self._why(kind, t) if done else ""})
+        return out
+
+    def _why(self, kind: str, task: dict) -> str:
+        from nta_agent.runtime.decision_service import ecode_reason
+        err = self._refused.get((kind, task.get("id")), "")
+        return ecode_reason(self._cfg(), err) or err
+
+    def _text(self, kind: str, task: dict) -> str:
+        cfg = self._cfg()
+        if not cfg:
+            return ""
+
+        def say(ref: str) -> str:
+            table, _, key = ref.partition(".")
+            try:
+                rows = cfg.table(table)
+            except Exception:
+                return ref
+            row = rows.get(int(key) if key.isdigit() else key) or {}
+            return row.get("vi") or row.get("en") or ""
+        try:
+            row = cfg.table(dict(self._TABLE)[kind]).get(task.get("id")) or {}
+        except Exception:
+            return ""
+        text = say(str(row.get("desc") or ""))
+        for i, p in enumerate(str(row.get("params") or "").split("|")):
+            text = text.replace("{%d}" % i, say(p) if "." in p else p)
+        return text
 
 
 @dataclass
