@@ -225,6 +225,18 @@ UpAreaBuild, UpdateAlliChatChannel, UsePawnSkin, UseUpScrollUpPawnLv, VoteAlliLe
 WorshipHero.
 
 
+## Hộp thư và chợ (đọc từ engine 2026-12-29, chưa thử trên server thật)
+
+- `mail/HD_GetMails` `{sid}` → `{list: MailInfo[]}`; state 0 chưa đọc, 1 chưa nhận, 2 xong; `contentId` → bảng `mailText`,
+  tham số cách nhau bằng `|`. Thư mới: notify player type 33.
+- `mail/HD_ReadMail`, `HD_ClaimMailItem`, `HD_RemoveMail` `{uid}`; `HD_ClaimMailItemOne` `{uid, index, heroId}`;
+  `HD_RemoveAllReadMail` `{uids}`.
+- `game/HD_GetTradingRess` → `{tradingRess[]}` (client đọc tối đa 10 giây một lần); `HD_BazaarSellRes`
+  `{sellType, sellCount, buyType, buyCount, onlyAlli}`; `HD_BazaarCancelSell`, `HD_BazaarBuyRes` `{uid}`;
+  `HD_BazaarGiveRes` `{name (tên hoặc UID), index: -1, type, count}`; `HD_BazaarSellToSys` `{sellType, sellCount, buyType}`.
+- Trả về `items` (UpdateOutPut) và `merchants[{state}]` (0 rảnh, 1 đang treo bán, 2 đang chở); notify type 20 cũng gửi merchants,
+  type 52 gửi `todayReplacementCount`.
+
 ## World notify `GAME_ONUPDATEWORLDINFO_NOTIFY` (push, verify RE 2026-09-23)
 
 `{list:[OnUpdateWorldInfoNotify{type, data_<type>}]}` — `NotifyType` dùng CHUNG số với notify player

@@ -338,6 +338,16 @@ def apply_player_update(state: GameState, item: dict[str, Any]) -> None:
         block = item.get(key)
         if isinstance(block, dict):
             apply_update_output(state, block)
+    kind = item.get("type")
+    if kind in (20, 33, 52) and isinstance(state.raw, dict):
+        player = state.raw.setdefault("player", {})
+        if kind == 20:                                       # UPDATE_MERCHANT
+            player["merchants"] = list(item.get("data_20") or [])
+        elif kind == 33:                                     # NEW_MAIL: the mailbox is re-read
+            player["_newMail"] = True
+        else:                                                # UPDATE_TODAY_INFO
+            today = item.get("data_52") if isinstance(item.get("data_52"), dict) else {}
+            player["todayReplacementCount"] = int(today.get("todayReplacementCount") or 0)
     # UPDATE_BT_QUEUE: the authoritative build queue. A finished build sends the
     # queue without it (often empty) — replace wholesale so it can clear.
     if item.get("type") == 6:

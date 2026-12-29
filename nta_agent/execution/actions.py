@@ -243,6 +243,63 @@ class Actions:
     def friend_chat_read(self, uid: str) -> dict:
         return self.session.request("lobby/HD_FriendChatRead", {"uid": uid})
 
+    # ---- mailbox and market (only ever called for what the player confirmed) - #
+    def get_mails(self, sid: int) -> list[dict]:
+        """MAIL_HD_GetMails{sid} -> MailInfo list."""
+        return self.session.request("mail/HD_GetMails", {"sid": int(sid)}).get("list") or []
+
+    def read_mail(self, uid: str) -> dict:
+        return self.session.request("mail/HD_ReadMail", {"uid": uid})
+
+    def claim_mail(self, uid: str) -> dict:
+        """Everything still in the letter."""
+        return self._with_output("mail/HD_ClaimMailItem", "rewards", {"uid": uid})
+
+    def claim_mail_item(self, uid: str, index: int) -> dict:
+        return self._with_output("mail/HD_ClaimMailItemOne", "rewards",
+                                 {"uid": uid, "index": int(index), "heroId": 0})
+
+    def remove_mail(self, uid: str) -> dict:
+        return self.session.request("mail/HD_RemoveMail", {"uid": uid})
+
+    def remove_read_mails(self, uids: list[str]) -> dict:
+        return self.session.request("mail/HD_RemoveAllReadMail", {"uids": list(uids)})
+
+    def _trade(self, route: str, params: dict) -> dict:
+        """A market call: its reply carries the new stock and the merchants."""
+        reply = self._with_output(route, "items", params)
+        player = self._player()
+        if isinstance(reply.get("merchants"), list):
+            player["merchants"] = reply["merchants"]
+        if "todayReplacementCount" in reply:
+            player["todayReplacementCount"] = int(reply["todayReplacementCount"] or 0)
+        return reply
+
+    def get_market_offers(self) -> list[dict]:
+        """GAME_HD_GetTradingRess -> TradingRessInfo list."""
+        return self.session.request("game/HD_GetTradingRess", {}).get("tradingRess") or []
+
+    def market_sell(self, sell: int, count: int, buy: int, price: int, only_alliance: bool) -> dict:
+        return self._trade("game/HD_BazaarSellRes", {
+            "sellType": sell, "sellCount": count, "buyType": buy, "buyCount": price,
+            "onlyAlli": bool(only_alliance)})
+
+    def market_cancel(self, uid: str) -> dict:
+        return self._trade("game/HD_BazaarCancelSell", {"uid": uid})
+
+    def market_buy(self, uid: str) -> dict:
+        return self._trade("game/HD_BazaarBuyRes", {"uid": uid})
+
+    def market_give(self, to: str, res: int, count: int) -> dict:
+        """``to`` = nickname or uid; index -1 = "by name", as the client sends it."""
+        return self._trade("game/HD_BazaarGiveRes", {
+            "name": to, "index": -1, "type": res, "count": count})
+
+    def market_exchange(self, sell: int, count: int, buy: int) -> dict:
+        """With the system: instant, minus the fee, a few times a day."""
+        return self._trade("game/HD_BazaarSellToSys", {
+            "sellType": sell, "sellCount": count, "buyType": buy})
+
     def get_alliance(self, alliance_uid: str) -> dict:
         """An alliance's info incl. ``members[{uid, nickname, job, ...}]``
         (GAME_HD_GetAlliance{uid}) — its members are our allies."""

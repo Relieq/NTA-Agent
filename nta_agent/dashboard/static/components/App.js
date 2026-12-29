@@ -10,6 +10,8 @@ import SmeltPanel from "./SmeltPanel.js";
 import EquipmentPanel from "./EquipmentPanel.js";
 import HeroPanel from "./HeroPanel.js";
 import TalkPanel from "./TalkPanel.js";
+import MailPanel from "./MailPanel.js";
+import MarketPanel from "./MarketPanel.js";
 import BrainChatPanel from "./BrainChatPanel.js";
 import IntelPanel from "./IntelPanel.js";
 import EventsPanel from "./EventsPanel.js";
@@ -21,7 +23,7 @@ import { num } from "../words.js";
 const { ref, onMounted } = window.Vue;
 const TABS=[
  {id:"overview", label:"Tổng quan"}, {id:"army", label:"Quân đội"}, {id:"territory", label:"Lãnh thổ"},
- {id:"build", label:"Xây dựng"}, {id:"gear", label:"Trang bị"}, {id:"hero", label:"Tướng"}, {id:"chat", label:"Ra lệnh"}, {id:"talk", label:"Trò chuyện"},
+ {id:"build", label:"Xây dựng"}, {id:"gear", label:"Trang bị"}, {id:"hero", label:"Tướng"}, {id:"chat", label:"Ra lệnh"}, {id:"talk", label:"Trò chuyện"}, {id:"mail", label:"Hộp thư"}, {id:"market", label:"Chợ"},
  {id:"advice", label:"Cố vấn"}, {id:"log", label:"Nhật ký"}, {id:"settings", label:"Cài đặt"},
 ];
 const OLD={intel:"advice", setup:"settings"};   // tab ids of the previous layout
@@ -29,7 +31,7 @@ function loadTab(){ try{ const t=localStorage.getItem("nta.tab"), id=OLD[t]||t;
  return TABS.some(x=>x.id===id) ? id : "overview"; }catch(e){ return "overview"; } }
 export default {
  components:{ AppHeader, Banners, OverviewPage, ArmyPage, TerritoryPanel,
-  BuildOrderPanel, CityPanel, ForgePanel, SmeltPanel, EquipmentPanel, HeroPanel, TalkPanel, BrainChatPanel, IntelPanel, EventsPanel, SettingsPanel, SetupPanel },
+  BuildOrderPanel, CityPanel, ForgePanel, SmeltPanel, EquipmentPanel, HeroPanel, TalkPanel, MailPanel, MarketPanel, BrainChatPanel, IntelPanel, EventsPanel, SettingsPanel, SetupPanel },
  setup(){
   const activeTab=ref(loadTab()), firstRun=ref(false);
   function select(id){ activeTab.value=id; try{ localStorage.setItem("nta.tab", id); }catch(e){} window.scrollTo(0,0); }
@@ -53,6 +55,8 @@ export default {
    <HeroPanel v-if="activeTab==='hero'"/>
    <div v-show="activeTab==='chat'" class="col big"><h1>Ra lệnh</h1><BrainChatPanel/></div>
    <div v-show="activeTab==='talk'" class="col big"><h1>Trò chuyện</h1><TalkPanel/></div>
+   <MailPanel v-if="activeTab==='mail'"/>
+   <MarketPanel v-if="activeTab==='market'"/>
    <IntelPanel v-if="activeTab==='advice'" @go="select"/>
    <EventsPanel v-if="activeTab==='log'"/>
    <div v-if="activeTab==='settings'" class="col big"><h1>Cài đặt</h1><SetupPanel v-if="firstRun"/><SettingsPanel :setup="!firstRun"/></div>

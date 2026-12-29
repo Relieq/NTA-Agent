@@ -7,7 +7,8 @@ import pytest
 
 STATIC = Path("nta_agent/dashboard/static")
 PAGES = {"OverviewPage": "Tổng quan", "ArmyPage": "Quân đội", "TerritoryPanel": "Lãnh thổ",
-         "BuildOrderPanel": "Xây dựng", "ForgePanel": "Trang bị", "HeroPanel": "Tướng", "TalkPanel": "Trò chuyện", "BrainChatPanel": "Ra lệnh",
+         "BuildOrderPanel": "Xây dựng", "ForgePanel": "Trang bị", "HeroPanel": "Tướng", "TalkPanel": "Trò chuyện",
+         "MailPanel": "Hộp thư", "MarketPanel": "Chợ", "BrainChatPanel": "Ra lệnh",
          "IntelPanel": "Cố vấn", "EventsPanel": "Nhật ký", "SettingsPanel": "Cài đặt"}
 
 
@@ -53,7 +54,8 @@ def test_imports_resolve_to_real_exports(path):
 def test_shared_data_is_polled_once():
     live = _s("live.js")
     _has(live, "/api/state", "/api/armies", "/api/activity", "/api/forts", "/api/land", "/api/alerts",
-         "/api/health", "/api/lobby", "/api/intel", "/api/profile", "/api/agent/status")
+         "/api/health", "/api/lobby", "/api/intel", "/api/profile", "/api/agent/status",
+         "/api/heroes", "/api/talk", "/api/mail", "/api/market")
 
 
 def test_header_controls_the_agent_and_the_app():
