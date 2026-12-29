@@ -216,3 +216,34 @@ def test_a_free_recast_goes_first_among_unmet_targets():
     t2 = {"6001_1": {"threshold": 1, "budget": 9}, "6001_2": {"threshold": 0.1, "budget": 9}}
     d = next_recast(eqs, base_of, eff_row, t2, RICH)
     assert d.uid == "6001_1"
+
+
+# ---- equips the game limits to N recasts, +1% each (6043/6044, user 2026-12-29) -----
+CUMUL = {6043: {"id": 6043, "hp": "10,10", "effect": "50", "reforge_count": 50,
+                "forge_cost": "9,0,6", "exclusive_pawn": ""}}
+CUMUL_EFF = {50: {"id": 50, "value": "0,0", "odds": "0,0", "suffix": "%"}}
+
+
+def _cumul_recast(count, target):
+    e = _eq("6043_5", 6043, effects=((50, 0, 1),), recast=count)
+    return next_recast([e], CUMUL.get, CUMUL_EFF.get, {"6043_5": target}, RICH)
+
+
+def test_count_limited_equip_recasts_until_the_wanted_count():
+    assert _cumul_recast(19, {"budget": 60, "recasts": 20}).unmet == ["recasts"]
+    assert _cumul_recast(20, {"budget": 60, "recasts": 20}) is None
+    assert _cumul_recast(19, {"budget": 5, "recasts": 20}) is None      # iron budget still holds
+
+
+def test_count_limited_equip_never_passes_the_game_limit():
+    assert _cumul_recast(49, {"budget": 60}) is not None                # no count set -> the limit
+    assert _cumul_recast(50, {"budget": 60}) is None
+    assert _cumul_recast(50, {"budget": 60, "recasts": 99}) is None
+
+
+def test_forge_view_reports_the_recast_limit():
+    from nta_agent.execution.forge import forge_view
+    e = _eq("6043_5", 6043, effects=((50, 3, 4),), recast=6)
+    r = forge_view([e], CUMUL.get, CUMUL_EFF.get, {"6043_5": {"budget": 9, "recasts": 6}})[0]
+    assert (r["recast_limit"], r["recast_count"], r["met"]) == (50, 6, True)
+    assert forge_view([_eq()], base_of, eff_row, {})[0]["recast_limit"] == 0

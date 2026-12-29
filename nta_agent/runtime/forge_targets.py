@@ -2,7 +2,8 @@
 
 ``mins`` = per-stat minimums ``{"<effectType>.value"|"<effectType>.odds": min}``
 (user 2026-09-24: each equip gets its own criteria — an effect line can carry two
-numbers); every set minimum must hold to stop. ``threshold`` = legacy composite
+numbers); every set minimum must hold to stop. ``recasts`` = stop at that many recasts
+(only equips the game limits to N recasts, which gain +1% each time). ``threshold`` = legacy composite
 effect quality (0..1), used only when no mins. ``budget`` = remaining iron the
 agent may spend recasting THAT equip; decremented as it spends.
 """
@@ -30,6 +31,8 @@ def load(path) -> dict:
             if isinstance(mins, dict):
                 t["mins"] = {str(k): float(v) for k, v in mins.items()
                              if isinstance(v, (int, float))}
+            if cfg.get("recasts"):
+                t["recasts"] = int(cfg["recasts"])
             out[str(uid)] = t
     return out
 
@@ -40,13 +43,15 @@ def _save(path, d) -> None:
 
 
 def set_target(path, uid, threshold, budget, mins: dict | None = None,
-               fixator_budget: int = 0) -> dict:
+               fixator_budget: int = 0, recasts: int = 0) -> dict:
     """Add/replace a main equip's target (user action)."""
     d = load(path)
     d[str(uid)] = {"threshold": max(0.0, min(1.0, float(threshold))), "budget": int(budget),
                    "fixator_budget": max(0, int(fixator_budget or 0))}
     if mins:
         d[str(uid)]["mins"] = {str(k): float(v) for k, v in mins.items()}
+    if recasts:
+        d[str(uid)]["recasts"] = int(recasts)
     _save(path, d)
     return d
 
