@@ -157,7 +157,7 @@ def other_banned(account: str, since: float) -> str | None:
             continue
         ban = read_ban(paths.run_dir(a.id) / "ban.json")
         if ban is not None and _num(ban.get("at")) >= since:
-            return a.name or a.id
+            return accounts.who(a.id)["name"]
     return None
 
 

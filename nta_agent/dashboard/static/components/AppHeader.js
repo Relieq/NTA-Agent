@@ -43,7 +43,7 @@ export default {
  template:`<header class="top">
   <div class="wrap topbar row apart" :class="{full:active==='territory'}">
    <div class="row" style="gap:6px 20px"><span class="brand">NTA Agent</span>
-    <select v-if="accounts.length>1" aria-label="Tài khoản" :value="account" @change="showAccount($event.target.value)" style="width:auto;max-width:260px"><option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}: {{ (NAME[a.engine]||a.engine).toLowerCase() }}</option></select>
+    <select v-if="accounts.length>1" aria-label="Tài khoản" :value="account" @change="showAccount($event.target.value)" style="width:auto;max-width:260px"><option v-for="a in accounts" :key="a.id" :value="a.id" :title="a.uid ? 'UID '+a.uid : ''">{{ a.name }}: {{ (NAME[a.engine]||a.engine).toLowerCase() }}</option></select>
     <button v-for="a in others" :key="'t'+a.id" class="sm bad" @click="showAccount(a.id)">{{ a.name }}: {{ TROUBLE[a.trouble]||"cần xem" }}</button>
     <span class="row tight"><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" :fill="COLOR[engine]"/></svg><b>{{ NAME[engine]||engine }}</b></span>
     <span v-if="doing">{{ doing }}</span>

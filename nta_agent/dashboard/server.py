@@ -1547,7 +1547,7 @@ def accounts_order(hub, slot, action: str, body: dict) -> dict:
         if action == "add":
             return {"ok": True, "id": hub.add(int(body["android_user"])).id}
         if action == "rename":
-            return {"ok": True, "name": accounts.rename(acc_id, body.get("name")).name}
+            return {"ok": True, "name": accounts.rename(acc_id, body.get("name")).name or accounts.who(acc_id)["name"]}
         if action == "remove":
             hub.remove(acc_id)
             return {"ok": True}
