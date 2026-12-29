@@ -384,6 +384,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         if getattr(rule, "name", "") == "leveling":
             rule.dig_live_source = dig.is_live  # the dig group isn't leveled mid-dig
             rule.trip = _level_trip
+            rule.hold_source = lambda: _occupy_rule.leveling_hold() if _occupy_rule else ()
             rule.on_event = log.append   # its trips / waits show on the dashboard
         if getattr(rule, "name", "") == "spare_armies":
             from nta_agent.runtime.spare_predict import make_spare_predict

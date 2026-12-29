@@ -696,6 +696,10 @@ class OccupyCell:
     _group_skip: dict = field(default_factory=dict)  # cell -> (retry-after, uids that failed)
     _leveling_away: set = field(default_factory=set)  # group armies with pawns in the leveling queue
     cereal_hold_source: object = None  # callable -> cereal kept for a revive (a trip waits for the rest)
+    full_group_wait_s: float = 2700.0      # leveling is held this long for a cell that needs all
+    full_group_rest_s: float = 7200.0      # ...then goes on at least this long
+    _full_want: object = None              # (cell, since): only the full group takes it cleanly
+    _full_rest: dict = field(default_factory=dict)  # cell -> no new wait for it before
     _group_order: dict = field(default_factory=dict)  # cell -> army uids, the order that won it
     _group_eval: dict = field(default_factory=dict)  # (cell, roster) -> (verdict, at)
     ally_frontier_max: int = 40    # cells touching ally land probed per sweep (one request each)
@@ -1425,7 +1429,10 @@ class OccupyCell:
         # Between two strikes one army may go home to level (one trip at a time). The
         # others carry on: ``members`` leaves out the army on a trip, so the group strike
         # only locks what the armies at hand can take (user 2026-12-21).
+        if self._full_want is not None and self._full_want[0] not in by_index:
+            self._end_full_wait("ô không còn đánh được")
         if (self._group_target is None and self.level_trip is not None
+                and not self.leveling_hold()       # a cell waits for everyone
                 and self.level_trip.active() is None
                 and self._start_level_trip(members, state, actions)):
             return None
@@ -1458,6 +1465,7 @@ class OccupyCell:
                 if self._whole_group_wins(c, members, predict, max_loss):
                     self._group_lock = {str(a.get("uid")) for a in members}
                     self._group_target = (int(c.index), now)
+                    self._full_want = None
                     say("group_strike", int(c.index), lv=self._land_lv(c),
                         armies=[a.get("name") or a.get("uid") for a in members])
                     break
@@ -1466,6 +1474,14 @@ class OccupyCell:
                 # the list (live 2026-12-21: the two lv5 lands were re-checked every sweep and
                 # the twelve lv3 ones never)
                 self._group_skip[int(c.index)] = (now + self.group_strike_cool_s, here)
+                if self._full_want is None and self._full_rest.get(int(c.index), 0) <= now:
+                    away = [a for a in all_armies if str(a.get("uid")) in grp - here
+                            and (a.get("pawns") or []) and self._leveling_or_trip(a)]
+                    if away and self._whole_group_wins(c, members + away, predict, max_loss):
+                        self._full_want = (int(c.index), now)
+                        say("full_group_wait", int(c.index), lv=self._land_lv(c),
+                            armies=[a.get("name") or a.get("uid") for a in away],
+                            minutes=round(self.full_group_wait_s / 60))
             if self._group_target is None:
                 # why nothing was picked — once per change or every 15 min (not every sweep)
                 lv = {}
@@ -1504,6 +1520,37 @@ class OccupyCell:
             except Exception:
                 pass
         return max(have, 0)
+
+    def _leveling_or_trip(self, army) -> bool:
+        uid = str(army.get("uid"))
+        return uid in self._leveling_away or (
+            self.level_trip is not None and uid in self.level_trip.uids())
+
+    def _end_full_wait(self, why) -> None:
+        cell, _at = self._full_want
+        self._full_want = None
+        if self.on_event:
+            self.on_event("full_group_wait_end", {
+                "cell": cell, "xy": [cell % 600, cell // 600], "why": why})
+
+    def leveling_hold(self) -> set:
+        """Armies that get no NEW pawn into the leveling queue now: the ones a strike is
+        gathering, or the whole group while a cell waits for all of it. What is already
+        queued finishes. Bounded, so one cell never stops leveling for good."""
+        import time as _time
+        now = _time.time()
+        if self._group_target is not None:
+            if now - self._group_target[1] > self.group_strike_patience_s:
+                return set()               # overdue: the next sweep lets it go
+            return set(self._group_lock or self._dig_group())
+        if self._full_want is None:
+            return set()
+        cell, at = self._full_want
+        if now - at > self.full_group_wait_s:
+            self._full_rest[cell] = now + self.full_group_rest_s
+            self._end_full_wait("đã chờ quá lâu")
+            return set()
+        return set(self._dig_group())
 
     def _start_level_trip(self, members, state, actions) -> bool:
         """Between two group strikes: send the farm army with the most under-target
@@ -3204,6 +3251,7 @@ class Leveling:
     on_event: object = None
     profile: object = None
     trip: object = None             # LevelTrip: one farm army home to level a batch
+    hold_source: object = None      # callable -> uids a group strike needs: nothing new queued
     cereal_hold_source: object = None  # callable -> cereal kept for a higher use (revive)
     _cooldown: int = 0
     _pending: object = None
@@ -3218,6 +3266,12 @@ class Leveling:
             except Exception:
                 pass
         return max(have, 0)
+
+    def _held(self) -> set:
+        try:
+            return {str(u) for u in (self.hold_source() or ())} if self.hold_source else set()
+        except Exception:
+            return set()
 
     def _queue_uids(self, state) -> set:
         from nta_agent.execution.army_health import leveling_pawn_uids
@@ -3264,8 +3318,10 @@ class Leveling:
         if len(queued) < int(trip["k"]) and state.resources.exp_book > 0:
             todo = [p for p in _under(army, target)
                     if str(p.get("uid")) not in q and str(p.get("uid")) not in queued]
+        if uid in self._held():            # the group needs it: only what is queued goes on
+            todo = []
         if not todo and (not queued or finished):
-            return end("xong" if queued else "không còn gì để nâng")
+            return end("xong" if queued else "không còn gì để nâng, hoặc nhóm đang cần đội này")
         if not todo or not is_idle(army):
             return False                   # leveling / marching: wait
         # the snapshot may lag what we queued: those not a level up yet are still in there
@@ -3348,6 +3404,8 @@ class Leveling:
                 dig_live = False
         if dig_live:
             home_farm = []
+        held = self._held()
+        home_farm = [a for a in home_farm if str(a.get("uid")) not in held]
         q = self._queue_uids(state)
         act = next_level_action(home_farm, level_army, target, farm_home=bool(home_farm),
                                 queue_uids=q,   # full: nothing more to level, swaps go on
