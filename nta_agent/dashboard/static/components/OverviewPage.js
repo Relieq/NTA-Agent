@@ -40,8 +40,9 @@ export default {
   const rewards=computed(()=>{ const nx=free.value.next||{}, w=(free.value.today||{}).wheel;
    return [["Vòng quay hôm nay",(w??"?")+" trên 10"],...FREE.map(([k,t])=>[t, !nx[k] ? "chưa rõ" : nx[k]<=live.now ? "tới lượt nhận" : "sau "+dur(nx[k]-live.now)]),
     ...DAY.filter(([k])=>((S.value.player||{})[k]||0)>0).map(([k,t])=>[t,S.value.player[k]+" chưa nhận"])]; });
+  const saving=computed(()=>{ const c=S.value.chest_saving; return alive() && c && c.cells ? c : null; });
   const justRejected=computed(()=>rejected.value.filter(r=>live.now-r.ts<3600).length);
-  return { live, num, dur, R, SMALL, stocks, fullNames, rows, n, head, recent, threat, defend, queue, S, rewards, justRejected };
+  return { live, num, dur, R, SMALL, stocks, fullNames, rows, n, head, recent, threat, defend, queue, S, rewards, justRejected, saving };
  },
  template:`<div class="col big">
   <div class="col" style="gap:6px"><h1>{{ head[0] }}</h1><p v-if="head[1]" class="mu lead">{{ head[1] }}</p></div>
@@ -66,10 +67,11 @@ export default {
     <DecisionsPanel/>
     <section class="pn col" style="gap:12px"><h2>Cần để ý</h2>
      <div v-if="fullNames.length"><b class="warn">Kho {{ fullNames.join(" và kho ") }} đã đầy</b><br><span class="mu">Sản xuất thêm sẽ mất cho tới khi dùng bớt.</span></div>
+     <div v-if="saving"><b>Đang để dành {{ saving.cells }} ô giàu tài nguyên</b><br><span class="mu">Còn {{ saving.stamina }} thể lực, đánh bây giờ không được rương. Các ô này cần {{ saving.need }} thể lực, agent đánh khi thể lực hồi ({{ saving.refill }} mỗi ngày).<template v-if="saving.free"> {{ saving.free }} ô giàu còn lại vẫn được đánh.</template></span></div>
      <div v-if="threat.count"><b class="bad">{{ threat.inside_count ? threat.inside_count+" điểm địch đã lọt vào trong đất mình" : threat.count+" điểm địch chạm biên" }}</b><br>
       <span class="mu">{{ threat.count }} điểm chạm biên, gần thành nhất {{ threat.nearest_dist }} ô. Giữ biên đang {{ defend ? "bật" : "tắt" }}.</span></div>
      <div v-if="justRejected"><b class="warn">Game từ chối xây {{ justRejected }} lần trong 1 giờ qua</b><br><span class="mu">Xem lý do ở trang Xây dựng.</span></div>
-     <p v-if="!fullNames.length && !threat.count && !justRejected" class="mu">Không có gì bất thường.</p>
+     <p v-if="!fullNames.length && !threat.count && !justRejected && !saving" class="mu">Không có gì bất thường.</p>
      <div class="row"><button @click="$emit('go','territory')">Xem bản đồ</button><button @click="$emit('go','advice')">Xem khuyến nghị</button></div></section>
     <section class="pn"><h2 style="margin-bottom:8px">Đang xây ({{ queue.length }}/{{ S.build_queue_slots||0 }})</h2>
      <div v-for="(b,i) in queue" :key="i" class="li"><b>{{ b.name }} lên cấp {{ b.lv }}</b><br><span class="mu">{{ b.left>0 ? "Còn "+dur(b.left) : "Sắp xong" }}</span></div>

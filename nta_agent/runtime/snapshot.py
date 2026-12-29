@@ -55,8 +55,9 @@ def state_to_dict(state: GameState) -> dict:
     }
 
 
-def write_snapshot(state: GameState, path: Path) -> dict:
-    d = state_to_dict(state)
+def write_snapshot(state: GameState, path: Path, extra: dict | None = None) -> dict:
+    """``extra``: what the rules report about themselves (storage, stamina saving)."""
+    d = {**state_to_dict(state), **(extra or {})}
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
