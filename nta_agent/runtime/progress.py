@@ -3,7 +3,7 @@
 Choosing a cell can take minutes of battle forecasts, and everything the dashboard shows is
 written once per tick, so it stood still for as long (user 2026-12-23: "2 phút trước").
 ``Progress`` is called between the steps of that work (each forecast, each cell read) and
-writes at most every ``every_s``. It decides nothing and sends no order.
+writes at most every ``every_s``. It decides nothing; only the player's own chat goes out.
 """
 from __future__ import annotations
 

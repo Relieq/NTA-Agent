@@ -84,6 +84,8 @@ class GameSession:
     token_refresher: Callable[[], bool] | None = None
     ban_path: Path | None = None    # where a suspended account is remembered
     maintenance: gate.Maintenance | None = None   # announced, not begun yet
+    # chat pushes go straight to the chat service (called on the network thread)
+    chat_sink: Callable[[str, dict], None] | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _distinct_id: str = ""
     _sid: int | None = None
@@ -359,6 +361,8 @@ class GameSession:
         elif raw:
             data = {"_raw_len": len(raw)}
         self._on_stop_push(route, data)
+        if self.chat_sink is not None and route in ("game/OnChat", "lobby/OnFriendChat"):
+            self.chat_sink(route, data)
         rec = PushRecord(ts=time.time(), route=route, msg_type=msg_type, data=data)
         with self._lock:
             self.pushes.append(rec)

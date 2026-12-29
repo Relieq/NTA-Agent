@@ -6,7 +6,7 @@ Duyệt 2026-12-29. Mỗi phần xong là dùng được, làm theo thứ tự:
 1. **Công trình tài nguyên + hủy xây** (xong). Người chơi tự chọn ô, agent không gợi ý.
 2. **Tướng** (xong): thẻ thông tin tiếng Việt; chọn tướng vào vị trí ở Tướng Điện (`HD_WorshipHero`), cho lính
    hóa thân (`HD_ChangePawnPortrayal`). Tướng chết: chỉ báo khi sẵn sàng, người chơi chọn lại lính.
-3. **Chat:** liên minh, bạn bè, PM. Không có chat thế giới. Chỉ gửi khi người chơi bấm.
+3. **Chat** (xong): liên minh, bạn bè, PM. Không có chat thế giới. Chỉ gửi khi người chơi bấm.
 4. **Hộp thư**, 5. **Chợ.**
 
 Không làm: hủy hành quân, tự gợi ý ô xây, duyệt đơn liên minh.

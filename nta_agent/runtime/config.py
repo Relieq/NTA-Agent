@@ -107,6 +107,22 @@ class RuntimeConfig:
         return self.log_dir / "equipment.json"
 
     @property
+    def talk_path(self) -> Path:
+        return self.log_dir / "talk.json"             # agent -> dashboard: player chats
+
+    @property
+    def talk_commands_path(self) -> Path:
+        return self.log_dir / "talk_commands.jsonl"   # dashboard -> agent: what the player wrote
+
+    @property
+    def talk_done_path(self) -> Path:
+        return self.log_dir / "talk_commands.done"
+
+    @property
+    def talk_read_path(self) -> Path:
+        return self.log_dir / "talk_read.json"        # channel -> when the player last looked
+
+    @property
     def heroes_path(self) -> Path:
         return self.log_dir / "heroes.json"
 

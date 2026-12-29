@@ -218,6 +218,31 @@ class Actions:
         apply_hero_slot(self._state, reply.get("slot"))
         return reply
 
+    # ---- player chat (only ever called for what the player typed) ---------- #
+    def get_chats(self) -> list[dict]:
+        """GAME_HD_GetChats -> ChatInfo of every channel we are in."""
+        return self.session.request("game/HD_GetChats", {}).get("list") or []
+
+    def send_chat(self, uid: str, channel: str, text: str, reply_uid: str = "") -> dict:
+        """GAME_HD_SendChat -> ``{bannedSurplusTime}`` (ms, > 0 = not sent: muted)."""
+        return self.session.request("game/HD_SendChat", {
+            "uid": uid, "channel": channel, "content": text, "replyUid": reply_uid})
+
+    def add_private_chat(self, name: str) -> dict:
+        """GAME_HD_AddPChat{name or uid} -> ``{uid}`` of that player."""
+        return self.session.request("game/HD_AddPChat", {"name": name})
+
+    def get_friend_chats(self, uid: str) -> list[dict]:
+        return self.session.request("lobby/HD_GetFriendChats", {
+            "uid": uid, "start": 0, "count": 50}).get("chats") or []
+
+    def send_friend_chat(self, uid: str, friend_uid: str, text: str, reply_uid: str = "") -> dict:
+        return self.session.request("lobby/HD_FriendChat", {
+            "uid": uid, "friendUid": friend_uid, "content": text, "replyUid": reply_uid})
+
+    def friend_chat_read(self, uid: str) -> dict:
+        return self.session.request("lobby/HD_FriendChatRead", {"uid": uid})
+
     def get_alliance(self, alliance_uid: str) -> dict:
         """An alliance's info incl. ``members[{uid, nickname, job, ...}]``
         (GAME_HD_GetAlliance{uid}) — its members are our allies."""

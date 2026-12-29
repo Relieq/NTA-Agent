@@ -1002,6 +1002,61 @@ def order_hero(cfg, what: str, body: dict) -> dict:
     return {"ok": True}
 
 
+def _talk_seen(cfg) -> dict:
+    try:
+        d = json.loads(Path(cfg.talk_read_path).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def read_talk(cfg) -> dict:
+    """Player chats + how many messages of each the player has not seen here."""
+    try:
+        view = json.loads(Path(cfg.talk_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"channels": [], "unread": 0, "results": []}
+    seen = _talk_seen(cfg)
+    for c in view["channels"]:
+        since = float(seen.get(c["id"]) or 0)
+        new = sum(1 for m in c["msgs"] if not m["mine"] and m["at"] > since)
+        if c["kind"] == "alli" and not since:
+            new = 0                       # never opened here: its whole past is not "new"
+        # friends: before their history is read only the server's count is known
+        c["unread"] = max(new if since else 0, int(c.get("unread") or 0)) if c["kind"] == "friend" else new
+    view["unread"] = sum(c["unread"] for c in view["channels"])
+    return view
+
+
+def talk_order(cfg, what: str, body: dict, running: bool) -> dict:
+    """The player opened a chat, wrote a message, or wants a private chat with someone."""
+    from nta_agent.runtime.talk_service import check_text
+    if what == "read":
+        ch, view = str(body["channel"]), read_talk(cfg)
+        c = next((c for c in view["channels"] if c["id"] == ch), None)
+        if c is None:
+            return {"ok": False, "error": "kênh này không còn"}
+        last = max((m["at"] for m in c["msgs"]), default=0)
+        seen = _talk_seen(cfg)
+        if last > float(seen.get(ch) or 0):
+            Path(cfg.talk_read_path).write_text(json.dumps({**seen, ch: last}), encoding="utf-8")
+        if running and c["kind"] == "friend" and (not c.get("loaded") or c["unread"]):
+            append_command(cfg.talk_commands_path, {"action": "open", "channel": ch})
+        return {"ok": True}
+    if not running:
+        return {"ok": False, "error": "Agent chưa chạy nên không gửi được"}
+    if what == "add":
+        cmd = {"action": "add", "name": str(body["name"]).strip()}
+        why = "" if cmd["name"] else "chưa nhập tên"
+    else:
+        cmd = {"action": "send", "channel": str(body["channel"]), "text": str(body["text"]).strip(),
+               "reply": str(body.get("reply") or "")}
+        why = check_text(cmd["text"], cmd["channel"].startswith("f_"))
+    if why:
+        return {"ok": False, "error": "Không gửi được: " + why}
+    return {"ok": True, "id": append_command(cfg.talk_commands_path, cmd)}
+
+
 def _read_pending_forts(cfg) -> list:
     """Fort cells queued to build (waiting on resources), as [{index, x, y}]."""
     from nta_agent.runtime import fort_queue
@@ -1523,6 +1578,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, read_build_rejections(cfg))
         elif parsed.path == "/api/decisions":
             self._json(200, read_json_array(cfg.decisions_path))
+        elif parsed.path == "/api/talk":
+            self._json(200, read_talk(cfg))
         elif parsed.path == "/api/heroes":
             self._json(200, read_heroes(cfg))
         elif parsed.path == "/api/equipment":
@@ -1763,6 +1820,17 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError, TypeError):
                     pass
             r = dig_command(cfg, op, body)
+            self._json(200 if r["ok"] else 400, r)
+            return
+        if parsed.path in ("/api/talk/read", "/api/talk/send", "/api/talk/add"):
+            body = self._body()
+            if body is None:
+                return
+            running = self.server.supervisor.status().get("engine") in ("RUNNING", "PAUSED")
+            try:
+                r = talk_order(cfg, parsed.path.rsplit("/", 1)[1], body, running)
+            except (ValueError, TypeError, KeyError):
+                r = {"ok": False, "error": "yêu cầu không hợp lệ"}
             self._json(200 if r["ok"] else 400, r)
             return
         if parsed.path in ("/api/heroes/worship", "/api/heroes/avatar"):

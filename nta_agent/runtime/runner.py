@@ -159,6 +159,10 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         service = DecisionService(agent.actions, config, cfg, on_event=on_event,
                                   profile=profile)
         agent.captcha = CaptchaSolver(agent.actions, config)
+    talk = None
+    if config is not None:                 # the player's chats, sent only when they press send
+        from nta_agent.runtime.talk_service import TalkService
+        talk = TalkService(agent.actions, config, cfg, session)
     from nta_agent.runtime.brain_service import BrainService
     brain = BrainService(profile, cfg, on_event=on_event, actions=agent.actions)
     from nta_agent.runtime import fort_queue as _fort_queue
@@ -633,6 +637,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         session.sync()
         if service is not None:
             _safe(service.refresh_armies)
+        if talk is not None:
+            _safe(talk.tick)
         _snapshot(session.state)
         _write_health()
         _write_activity(session.state, {"what": getattr(engine, "current", ""), "since": since})
@@ -647,6 +653,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         _safe(_snapshot, state)
         _safe(log.tick, i, fired, state)
         _safe(_write_health)
+        if talk is not None:
+            _safe(talk.tick)
         _safe(alerts.tick, state)  # observe-only: runs even when paused/captured
         # dig: previews only read map chunks; the digging itself is OccupyCell's
         _safe(dig.tick, state)
