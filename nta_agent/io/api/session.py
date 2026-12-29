@@ -29,6 +29,10 @@ from nta_agent.version import GAME_VERSION, handshake_version
 TOKEN_INVALID = "ecode.500002"
 
 
+# our own new login ends our old session: a "logged in elsewhere" this soon after it is us
+OWN_LOGIN_S = 10.0
+
+
 class TokenChainBroken(RuntimeError):
     """Login failed because the stored accountToken is spent/invalid.
 
@@ -90,6 +94,7 @@ class GameSession:
     _distinct_id: str = ""
     _sid: int | None = None
     _in_game: bool = False
+    _login_at: float = 0.0
     _bt_deadlines: dict = field(default_factory=dict)  # build uid -> completion time
     _last_activity: float = field(default_factory=time.time)  # F1: last server contact
     _login_opts: dict = field(default_factory=lambda: {
@@ -161,6 +166,8 @@ class GameSession:
                 self.client.halt(self._banned(data.get("banType")))
             elif kind in (2, 3):
                 self.client.halt(gate.Kicked(f"kicked by the server (type {kind})"))
+            elif kind == 0 and time.time() - self._login_at > OWN_LOGIN_S:
+                self.client.halt(gate.LoggedInElsewhere("logged in on another device"))
         elif route == "lobby/OnNotify":
             for item in data.get("list") or []:
                 if item.get("type") == 2:
@@ -230,6 +237,7 @@ class GameSession:
             account_token = self.token_path.read_text().strip()
         opts = self._login_opts
         self._gate()
+        self._login_at = time.time()
         reply = self._ask(
             "lobby/HD_TryLogin",
             {

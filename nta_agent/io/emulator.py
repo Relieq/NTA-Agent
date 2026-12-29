@@ -187,17 +187,25 @@ class EmulatorPower:
             return bool(self.emu.wait_ready(dm))
         return bool(self.emu.wait_ready(dm, timeout=timeout))
 
-    def shutdown(self, dm=None, background: bool = False) -> None:
-        """Close the emulator if WE started it. ``background``: the agent plays on meanwhile."""
+    def shutdown(self, dm=None, background: bool = False, then=None, keep=None) -> None:
+        """Close the emulator if WE started it. ``background``: the agent plays on meanwhile.
+        ``then()`` runs once it is off (or was not ours to close); ``keep()`` true = somebody
+        plays in it now, leave it on."""
         if not self._started:
+            if then is not None:
+                then()
             return
         self._started = False
 
         def close():
             try:
-                self.emu.power_off(dm)
+                if keep is None or not keep():
+                    self.emu.power_off(dm)
             except Exception:
                 pass
+            finally:
+                if then is not None:
+                    then()
         if not background:
             close()
             return

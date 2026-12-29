@@ -196,14 +196,17 @@ class DeviceManager:
     def is_game_foreground(self) -> bool:
         return self.settings.game_package in self.current_focus()
 
-    def launch_game(self) -> None:
+    def launch_game(self, user: int = 0) -> None:
         # `am start` first: LDPlayer 14 (Android 14) has no `monkey` (live 2026-11-02 the
         # token refresh died here); monkey stays as the fallback if the activity is renamed
         pkg = self.settings.game_package
         out = ""
         try:
-            out = self.shell(f"am start -n {pkg}/{GAME_ACTIVITY}")
+            out = self.shell(f"am start{f' --user {int(user)}' if user else ''} "
+                             f"-n {pkg}/{GAME_ACTIVITY}")
         except AdbError:
             out = "Error"
+        if "Error" in out and user:      # monkey would open the main profile's game
+            raise AdbError(f"cannot open the game of profile {user}: {out.strip()[:200]}")
         if "Error" in out:
             self.shell(f"monkey -p {pkg} -c android.intent.category.LAUNCHER 1")

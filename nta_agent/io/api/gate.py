@@ -57,6 +57,11 @@ class Kicked(ServerStop):
     """The server removed us (``game/OnKick`` type 2 or 3): the game exits, so do we."""
 
 
+class LoggedInElsewhere(ServerStop):
+    """``game/OnKick`` type 0: somebody opened this account on another device. Logging in
+    again would throw them out, so only the player starts the agent again."""
+
+
 class ServerInfoUnreachable(ConnectionError):
     """No answer about the server's state, so no login. Like any dropped connection it is
     asked again later."""
@@ -143,6 +148,19 @@ def notice_maintenance(notice: dict, now: float) -> Maintenance | None:
 
 
 # ---- the suspended account --------------------------------------------------- #
+def other_banned(account: str, since: float) -> str | None:
+    """The name of another account of this PC that was suspended after ``since``. The agents
+    of the others stop too and wait for the player; one started later on purpose plays on."""
+    from nta_agent import accounts, paths
+    for a in accounts.load():
+        if a.id == account:
+            continue
+        ban = read_ban(paths.run_dir(a.id) / "ban.json")
+        if ban is not None and _num(ban.get("at")) >= since:
+            return a.name or a.id
+    return None
+
+
 def default_ban_path() -> Path:
     from nta_agent import paths
     return paths.run_dir() / "ban.json"

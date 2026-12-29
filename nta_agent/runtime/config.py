@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from nta_agent import paths, settings
+from nta_agent import accounts, paths, settings
 
 
 class ConfigError(Exception):
@@ -29,6 +29,9 @@ class RuntimeConfig:
     stale_after: float = 90.0   # F1: seconds of silence before a health probe
     march_poll_every: int = 6   # ticks between HD_GetMarchs resyncs (siege early warning)
     keep_awake: bool = True     # hold the PC awake while the agent runs (Windows)
+    account: str = accounts.MAIN   # which of this PC's accounts (nta_agent.accounts)
+    android_user: int = 0          # the emulator profile its game lives in
+    brain_auto: bool = False       # the brain also runs by itself, not only when asked
 
     @property
     def snapshot_path(self) -> Path:
@@ -232,24 +235,38 @@ class RuntimeConfig:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None,
-                 require_distinct: bool = True) -> RuntimeConfig:
+                 require_distinct: bool = True, account: str | None = None) -> RuntimeConfig:
         """Env first, then the user's settings.json (packaged app). The dashboard
-        passes ``require_distinct=False`` so it can run the first-time Setup."""
+        passes ``require_distinct=False`` so it can run the first-time Setup.
+
+        ``account`` defaults to ``NTA_ACCOUNT``. The variables that say who we are and where
+        our files go belong to ``main``: another account never takes them."""
         env = os.environ if env is None else env
-        distinct = (env.get("NTA_DISTINCT_ID", "").strip()
-                    or (settings.get("distinct_id") or "").strip())
+        acc_id = account or env.get("NTA_ACCOUNT", "").strip() or accounts.MAIN
+        try:
+            acc = accounts.get(acc_id)
+        except accounts.UnknownAccount as e:
+            raise ConfigError(str(e)) from e
+        own = env if acc.is_main else {}
+        distinct = acc.distinct_id
+        if acc.is_main:
+            distinct = (env.get("NTA_DISTINCT_ID", "").strip()
+                        or (settings.get("distinct_id") or "").strip())
         if not distinct and require_distinct:
             raise ConfigError("NTA_DISTINCT_ID is required")
         return cls(
             distinct_id=distinct,
             host=env.get("NTA_SERVER_HOST", "nine-hk.twomiles.cn"),
-            token_path=Path(env.get("NTA_TOKEN_PATH") or paths.token_path()),
+            token_path=Path(own.get("NTA_TOKEN_PATH") or paths.token_path(acc.id)),
             interval=float(env.get("NTA_TICK_INTERVAL", "5.0")),
             max_backoff=float(env.get("NTA_MAX_BACKOFF", "60.0")),
-            log_dir=Path(env.get("NTA_LOG_DIR") or paths.run_dir()),
+            log_dir=Path(own.get("NTA_LOG_DIR") or paths.run_dir(acc.id)),
             brain_every_ticks=int(env.get("NTA_BRAIN_EVERY", "60")),
             brain_max_calls=int(env.get("NTA_BRAIN_MAX_CALLS")
                                 or settings.get("brain_max_calls") or 50),
             keep_awake=str(env.get("NTA_KEEP_AWAKE") or settings.get("keep_awake") or "1")
             .strip().lower() not in ("0", "false", "no", "off", "tắt", "tat"),
+            account=acc.id, android_user=acc.android_user,
+            brain_auto=str(settings.get("brain_auto") or "0").strip().lower()
+            in ("1", "true", "yes", "on"),
         )

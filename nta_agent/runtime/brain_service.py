@@ -46,6 +46,9 @@ class BrainService:
             def llm_propose(dg, p):
                 return _llm.propose(dg, p)
         self._propose = llm_propose
+        # switched off by default (user 2026-12-29): in a week it had only turned one hidden
+        # number down, at one paid call every few minutes. The chat still asks it.
+        self.auto = bool(getattr(cfg, "brain_auto", True))
         self._tick = 0
         self._calls = 0
         self._last_call = -10**9
@@ -235,8 +238,31 @@ class BrainService:
         # B1: event-driven — fire on urgency, but no more than once per min_gap.
         return (self._tick - self._last_call) >= self.min_gap and self._urgent(state)
 
+    def retire(self) -> bool:
+        """Once per account: undo what the brain left behind when it ran by itself. It alone
+        turned the "bring short armies home" setting on and moved its size (9 -> 2), and the
+        dashboard never showed it. True when this was the first time."""
+        import copy
+
+        from nta_agent.execution.profile import DEFAULT_PROFILE, load_profile, save_profile
+        marker = self.cfg.log_dir / "brain_retired"
+        if marker.exists():
+            return False
+        disk = load_profile(self.cfg.profile_path)
+        disk.logistics = {**copy.deepcopy(DEFAULT_PROFILE["logistics"]),
+                          "exclude": (disk.logistics or {}).get("exclude") or []}
+        save_profile(disk, self.cfg.profile_path)
+        self.profile.logistics = copy.deepcopy(disk.logistics)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("", encoding="utf-8")
+        return True
+
     def tick(self, state) -> None:
         self._tick += 1
+        if not self.auto:
+            if self._tick % 12 == 1:      # the one advice that needs no brain
+                self._write_advice(self._composition_advice())
+            return
         if not self._should_fire(state):
             return
         try:

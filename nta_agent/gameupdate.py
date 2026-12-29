@@ -353,6 +353,12 @@ def check_now(t: Targets | None = None, *, discover_fn=None, head_fn=None, probe
     return status(t.meta, pub, (probe_fn or probe_newer_scripts)(have), GAME_VERSION)
 
 
+def _apply_alone() -> dict:
+    from nta_agent.io.filelock import gamedata_lock
+    with gamedata_lock():       # an agent may be replacing the same files
+        return apply_update()
+
+
 class GameUpdateService:
     """What the dashboard talks to: a cached check result (``store`` JSON file) and a
     background apply job. A periodic check keeps the cache fresh without anyone asking."""
@@ -361,7 +367,7 @@ class GameUpdateService:
         import threading
         self.store = Path(store)
         self._check = check_fn or check_now
-        self._apply = apply_fn or apply_update
+        self._apply = apply_fn or _apply_alone
         self._lock = threading.Lock()
         self._thread = None
 
