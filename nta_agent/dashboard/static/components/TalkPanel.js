@@ -29,17 +29,18 @@ export default {
    waiting.value=[...waiting.value,{id:r.id,channel:cur.value,text:t}]; text.value=""; reply.value=null; down(); }
   async function add(){ if(!name.value.trim()) return; err.value="";
    const r=await postJSON("/api/talk/add",{name:name.value}); if(r&&r.ok) adding.value=r.id; else err.value=(r&&r.error)||"Không gửi được"; }
+  async function alli(on){ err.value=""; const r=await postJSON("/api/talk/alliance",{on}); if(!(r&&r.ok)) err.value=(r&&r.error)||"Không đổi được"; await refresh.talk(); }
   function key(e){ if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){ e.preventDefault(); send(); } }
   onMounted(refresh.talk);
-  return { V, live, cur, text, reply, mine, err, name, adding, box, list, chat, width, MAX_LEN, why, open, send, add, key, alive, sentAt };
+  return { V, live, cur, text, reply, mine, err, name, adding, box, list, chat, width, MAX_LEN, why, open, send, add, key, alli, alive, sentAt };
  },
  template:`<div class="split">
   <section class="pn col" style="flex:1 1 280px;max-width:420px">
-   <div v-for="s in list" :key="s.kind"><h2 style="margin-bottom:6px">{{ s.title }}</h2>
+   <div v-for="s in list" :key="s.kind"><div class="row apart keep" style="margin-bottom:6px"><h2>{{ s.title }}</h2><button v-if="s.kind==='alli'" class="sm" :aria-label="(V.alliance_on===false?'Bật':'Tắt')+' chat liên minh'" @click="alli(V.alliance_on===false)">{{ V.alliance_on===false ? "Bật" : "Tắt" }}</button></div>
     <button v-for="c in s.rows" :key="c.id" class="talkrow" :class="{sel:c.id===cur}" :aria-current="c.id===cur?'true':null" @click="open(c.id)">
      <span class="cut"><b>{{ c.name }}</b><span v-if="c.msgs.length" class="mu cut" style="display:block">{{ c.msgs[c.msgs.length-1].mine ? "Bạn: " : "" }}{{ c.msgs[c.msgs.length-1].text }}</span></span>
      <span v-if="c.unread" class="tag" :aria-label="c.unread+' tin chưa đọc'">{{ c.unread }}</span></button>
-    <p v-if="!s.rows.length" class="mu">{{ s.empty }}</p>
+    <p v-if="!s.rows.length" class="mu">{{ s.kind==="alli"&&V.alliance_on===false ? "Đang tắt: agent bỏ qua tin liên minh. Bạn bè và PM vẫn hoạt động." : s.empty }}</p>
     <form v-if="s.kind==='pm'&&!V.guest" class="row tight keep" style="margin-top:8px" @submit.prevent="add"><input type="text" v-model="name" aria-label="Tên hoặc UID người muốn PM" placeholder="Tên hoặc UID" style="flex:1;min-width:0"><button :disabled="!alive()||!!adding||!name.trim()">{{ adding ? "Đang tìm…" : "Mở PM" }}</button></form>
     <p v-if="s.kind==='pm'&&V.guest" class="mu">Tài khoản khách không mở được PM mới.</p></div></section>
   <section class="pn col wide">

@@ -197,3 +197,54 @@ console.log(JSON.stringify([textWidth("đánh"),textWidth("abc"),
  sections([c("a","pm",1),c("b","pm",5),c("z","alli",0),c("y","alli",9)]).map(s=>s.rows.map(r=>r.id))]));"""],
                          capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == [6, 3, [["z", "y"], [], ["b", "a"]]]
+
+
+# ---- the alliance chat can be turned off (user 2026-12-29) ---- #
+def _alli(t, on):
+    assert server.talk_order(t.cfg, "alliance", {"on": on}, False)["ok"]      # agent stopped: fine
+
+
+def _push(t, uid, channel=ALLI):
+    t.ses.chat_sink("game/OnChat", {"data": {"uid": uid, "channel": channel, "sender": "200",
+                                             "content": uid, "time": 9000}})
+
+
+def test_the_alliance_chat_off_forgets_it_and_leaves_the_rest(talk):
+    asked = []
+    get = talk.acts.get_alliance
+    talk.acts.get_alliance = lambda uid: asked.append(uid) or get(uid)
+    _alli(talk, False)
+    assert list(talk.view()) == [FRIEND, PM]                   # at once, before the agent looks
+    _push(talk, "n1")
+    _push(talk, "n2", PM)
+    talk.svc.tick()
+    talk.now[0] += 5000
+    talk.svc.tick()
+    assert ALLI not in talk.svc.msgs and SUB not in talk.svc.msgs and asked == []
+    assert "Rồng" not in talk.cfg.talk_path.read_text(encoding="utf-8")
+    assert talk.view()[PM]["msgs"][-1]["text"] == "n2"
+    assert not server.read_talk(talk.cfg)["alliance_on"]
+
+
+def test_turned_on_again_it_reads_what_was_missed(talk):
+    _alli(talk, False)
+    talk.svc.tick()
+    talk.acts.chats.append({"uid": "a9", "channel": ALLI, "sender": "200", "content": "lỡ",
+                            "time": 8000})
+    _alli(talk, True)
+    talk.acts.fail = "timeout"
+    with pytest.raises(RuntimeError):
+        talk.svc.tick()
+    talk.svc.tick()                                            # quiet until the rest is over
+    talk.acts.fail = None
+    talk.now[0] += 61
+    talk.svc.tick()
+    v = talk.view()
+    assert [m["text"] for m in v[ALLI]["msgs"]] == ["xin chào", "lỡ"] and SUB in v
+    assert len(v[PM]["msgs"]) == 2                             # nothing doubled
+
+
+def test_the_switch_outlives_a_restart(talk):
+    _alli(talk, False)
+    TalkService(talk.acts, None, talk.cfg, talk.ses, clock=lambda: talk.now[0]).tick()
+    assert list(talk.view()) == [FRIEND, PM]

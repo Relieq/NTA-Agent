@@ -100,6 +100,7 @@ nhưng muộn nhất sau 1 giờ vẫn nhận để không chặn nhiệm vụ k
 Trang **Trò chuyện** có chat liên minh (cả kênh con), bạn bè và PM ngay trên dashboard, kèm số tin chưa đọc. Trả lời
 một tin hoặc mở PM mới bằng tên hay UID. Chỉ gửi đúng tin bạn gõ và bấm gửi: agent và bộ não không đọc hay gửi thay.
 Giới hạn của game vẫn giữ: 120 ký tự (chữ có dấu tính 2), gửi dồn dập thì phải nghỉ 30 giây. Không có chat thế giới.
+Nút **Tắt** cạnh mục Liên minh làm agent bỏ qua tin liên minh; bật lại thì tải các tin gần nhất.
 
 ### ✉️ Hộp thư và 🏪 Chợ
 **Hộp thư:** đọc thư, nhận quà, xóa thư. Kho không đủ chỗ thì báo trước sẽ mất bao nhiêu. Riêng quà chọn tướng phải

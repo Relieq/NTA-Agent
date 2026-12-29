@@ -123,6 +123,10 @@ class RuntimeConfig:
         return self.log_dir / "talk_read.json"        # channel -> when the player last looked
 
     @property
+    def talk_settings_path(self) -> Path:
+        return self.log_dir / "talk_settings.json"    # {"alliance": false} = alliance chat off
+
+    @property
     def task_hold_path(self) -> Path:
         return self.log_dir / "task_hold.json"        # since when a task reward waits for room
 

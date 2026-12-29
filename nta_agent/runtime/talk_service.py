@@ -28,6 +28,15 @@ PM_FREE_LAND, PM_LAND_STEP = 150, 50             # NOLIMIT_PCHAT_MAX_LAND
 ALLIANCE_TTL_S = 600
 
 
+def alliance_on(cfg) -> bool:
+    """The player's switch for the alliance chat (on until turned off)."""
+    try:
+        return json.loads(Path(cfg.talk_settings_path).read_text(encoding="utf-8")
+                          ).get("alliance") is not False
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
 def text_width(text: str) -> int:
     """The game's length: ASCII counts 1, everything else (accented letters too) 2."""
     return sum(1 if 1 <= ord(c) <= 126 or 65376 <= ord(c) <= 65439 else 2 for c in text)
@@ -72,6 +81,7 @@ class TalkService:
         self._inbox: deque = deque(maxlen=1000)      # filled by the network thread
         session.chat_sink = lambda route, data: self._inbox.append((route, data))
         self._seen = None                            # the state object the chats were read for
+        self._alli = alliance_on(cfg)                # off: alliance messages are thrown away
         self._retry_at = 0.0
         self.limit = {"game": RateLimit(clock), "friend": RateLimit(clock)}
         self.banned_until = 0.0
@@ -133,7 +143,7 @@ class TalkService:
         self.msgs = {ch: rows for ch, rows in self.msgs.items() if rows}
 
     def _read_alliance(self) -> None:
-        uid = str(self._player.get("allianceUid") or "")
+        uid = str(self._player.get("allianceUid") or "") if self._alli else ""
         self._alliance_at = self._clock()
         if not uid:
             self.alliance = {}
@@ -168,6 +178,8 @@ class TalkService:
     def _add(self, channel: str, m: dict) -> None:
         if channel.split("_")[0] not in ("1", "2", "4", "f"):
             return                                   # world chat
+        if not self._alli and channel.split("_")[0] in ("1", "4"):
+            return
         sender = str(m.get("sender") or "")
         if m.get("senderNickname"):
             self.names[sender] = m["senderNickname"]
@@ -183,6 +195,21 @@ class TalkService:
             row["reply"] = str(reply["text"])
         rows = [r for r in self.msgs.get(channel) or [] if r["uid"] != row["uid"]]
         self.msgs[channel] = sorted([*rows, row], key=lambda r: r["at"])[-KEEP:]
+
+    def _switch(self, on: bool) -> None:
+        """The player turned the alliance chat on (read what was missed) or off (forget it)."""
+        self._alli = on
+        if not on:
+            self.alliance = {}
+            self.msgs = {c: r for c, r in self.msgs.items() if c.split("_")[0] not in ("1", "4")}
+            return
+        try:
+            self._read_alliance()
+            for m in self.actions.get_chats():
+                self._add(str(m.get("channel") or ""), m)
+        except Exception:
+            self._alli = False                       # asked again after the rest
+            raise
 
     def _drain(self) -> None:
         while self._inbox:
@@ -326,8 +353,13 @@ class TalkService:
         if self._seen is not self._state:
             return
         self._drain()
+        on = alliance_on(self.cfg)
+        if on != self._alli and (not on or now >= self._retry_at):
+            self._retry_at = now + 60
+            self._switch(on)
+            self._retry_at = 0.0
         moved = str(self._player.get("allianceUid") or "") != self.alliance.get("uid", "")
-        if now - self._alliance_at > (60 if moved else ALLIANCE_TTL_S):
+        if self._alli and now - self._alliance_at > (60 if moved else ALLIANCE_TTL_S):
             self._read_alliance()
         self._execute()
         self._write()
