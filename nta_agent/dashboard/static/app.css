@@ -69,6 +69,7 @@ textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid 
 .wrap{max-width:1480px;margin:0 auto;padding:0 24px}.wrap.full{max-width:none}
 .topbar{padding-top:12px;padding-bottom:12px}
 .brand{font:700 21px var(--head);white-space:nowrap}
+.kinds{list-style:none;margin:6px 0;padding:0}.kinds li{display:flex;gap:10px}.kinds b{flex:0 0 52px;font-weight:600}
 .cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .now{gap:6px 20px;min-width:0}.stat{min-width:0;font-size:15px;line-height:1.45}.stat .mu{font-size:14px}
 select.acc{width:auto;max-width:100%}

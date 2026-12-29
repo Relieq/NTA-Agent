@@ -41,9 +41,15 @@ export default {
    return [["Vòng quay hôm nay",(w??"?")+" trên 10"],...FREE.map(([k,t])=>[t, !nx[k] ? "chưa rõ" : nx[k]<=live.now ? "tới lượt nhận" : "sau "+dur(nx[k]-live.now)]),
     ...DAY.flatMap(([k,name])=>{ const all=(S.value.tasks||[]).filter(t=>t.kind===k), full=all.filter(t=>t.done&&t.wait_until>live.now), wait=all.filter(t=>t.done&&!full.includes(t)), go=all.length-wait.length-full.length;
      return all.length ? [[name, [wait.length ? wait.length+" chờ nhận"+(wait.find(t=>t.why) ? " ("+wait.find(t=>t.why).why+")" : "") : "", full.length ? full.length+" đợi kho có chỗ, nhận muộn nhất sau "+dur(Math.min(...full.map(t=>t.wait_until))-live.now) : "", go ? go+" đang làm" : ""].filter(Boolean).join(", "), all.map(t=>t.text).filter(Boolean).join("; ")]] : []; })]; });
+  const RES={cereal:"Lương",timber:"Gỗ",stone:"Đá"};
+  // [{res, lv, n}] -> one line a resource: "Gỗ  2 ô cấp 5, 3 ô cấp 4"
+  const byRes=(ks)=>{ const g={}; (ks||[]).forEach(k=>{ const r=RES[k.res]||"Khác"; (g[r]=g[r]||[]).push(k.n+" ô cấp "+k.lv); });
+   return Object.entries(g).map(([name,x])=>({name,text:x.join(", ")})); };
+  const kinds=computed(()=>byRes(S.value.chest_saving&&S.value.chest_saving.kinds)), hard=computed(()=>byRes(S.value.chest_saving&&S.value.chest_saving.hard_kinds));
+  const hardN=computed(()=>((S.value.chest_saving&&S.value.chest_saving.hard_kinds)||[]).reduce((t,k)=>t+k.n,0));
   const saving=computed(()=>{ const c=S.value.chest_saving; return alive() && c && (c.cells||c.poor) ? c : null; });
   const justRejected=computed(()=>rejected.value.filter(r=>live.now-r.ts<3600).length);
-  return { live, num, dur, R, SMALL, stocks, fullNames, rows, n, head, recent, threat, defend, queue, S, rewards, justRejected, saving };
+  return { live, num, dur, R, SMALL, stocks, fullNames, rows, n, head, recent, threat, defend, queue, S, rewards, justRejected, saving, kinds, hard, hardN };
  },
  template:`<div class="col big">
   <div class="col" style="gap:6px"><h1>{{ head[0] }}</h1><p v-if="head[1]" class="mu lead">{{ head[1] }}</p></div>
@@ -69,7 +75,10 @@ export default {
     <section class="pn col" style="gap:12px"><h2>Cần để ý</h2>
      <div v-if="fullNames.length"><b class="warn">Kho {{ fullNames.join(" và kho ") }} đã đầy</b><br><span class="mu">Sản xuất thêm sẽ mất cho tới khi dùng bớt.</span></div>
      <div v-if="saving && saving.poor"><b>Ưu tiên ô giàu tài nguyên</b><br><span class="mu">Còn {{ saving.stamina }} thể lực, các ô giàu đánh được cần {{ saving.rich_need }}. Tạm ngưng {{ saving.poor }} ô cấp 1–2, lâu nhất {{ dur(saving.poor_left_s) }} nữa.</span></div>
-     <div v-if="saving && saving.cells"><b>Đang để dành {{ saving.cells }} ô giàu tài nguyên</b><br><span class="mu">Còn {{ saving.stamina }} thể lực, đánh bây giờ không được rương. Các ô này cần {{ saving.need }} thể lực, agent đánh khi thể lực hồi ({{ saving.refill }} mỗi ngày).<template v-if="saving.free"> {{ saving.free }} ô giàu còn lại vẫn được đánh.</template></span></div>
+     <div v-if="saving && saving.cells"><b v-if="saving.cells>hardN">Đang để dành {{ saving.cells-hardN }} ô giàu tài nguyên</b><b v-else>Chưa có ô giàu nào cần để dành</b>
+      <ul v-if="kinds.length" class="kinds"><li v-for="k in kinds" :key="k.name"><b>{{ k.name }}</b><span>{{ k.text }}</span></li></ul>
+      <p class="mu">Còn {{ saving.stamina }} thể lực, đánh bây giờ không được rương.<template v-if="saving.need">{{ ' ' }}Các ô này cần {{ saving.need }} thể lực, agent đánh khi thể lực hồi ({{ saving.refill }} mỗi ngày).</template><template v-if="saving.free">{{ ' '+saving.free }} ô giàu khác vượt quá số thể lực đó nên vẫn được đánh ngay.</template></p>
+      <template v-if="hardN"><p style="margin-top:8px">Thêm {{ hardN }} ô giàu agent chưa đánh sạch được:</p><ul class="kinds"><li v-for="k in hard" :key="k.name"><b>{{ k.name }}</b><span>{{ k.text }}</span></li></ul></template></div>
      <div v-if="threat.count"><b class="bad">{{ threat.inside_count ? threat.inside_count+" điểm địch đã lọt vào trong đất mình" : threat.count+" điểm địch chạm biên" }}</b><br>
       <span class="mu">{{ threat.count }} điểm chạm biên, gần thành nhất {{ threat.nearest_dist }} ô. Giữ biên đang {{ defend ? "bật" : "tắt" }}.</span></div>
      <div v-if="justRejected"><b class="warn">Game từ chối xây {{ justRejected }} lần trong 1 giờ qua</b><br><span class="mu">Xem lý do ở trang Xây dựng.</span></div>

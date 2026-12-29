@@ -21,6 +21,14 @@ def owned_neighbors(index: int, owned: set[int], map_width: int) -> int:
     return sum(1 for nx, ny in _NEIGHBORS if (y + ny) * map_width + (x + nx) in owned)
 
 
+def land_resource(config, land_id: int) -> str:
+    """The resource a land gives most of ("" for level 1, which gives a little of each)."""
+    row = config.table("land").get(int(land_id)) or {}
+    give = {k: int(row.get(k, 0) or 0) for k in ("cereal", "timber", "stone")}
+    top = max(give, key=give.get)
+    return top if list(give.values()).count(give[top]) == 1 else ""
+
+
 def land_value(config, land_id: int) -> int:
     """Resource richness of a land type (sum of its yield); higher = richer (lv5)."""
     from nta_agent.execution.occupy_planner import land_yield
