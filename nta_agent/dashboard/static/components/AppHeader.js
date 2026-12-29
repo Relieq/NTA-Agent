@@ -29,7 +29,9 @@ export default {
    if(name==="restart") setTimeout(function wait(){ fetch("/api/app").then(r=>r.ok?location.reload():0)
     .catch(()=>setTimeout(wait,1000)); },2500); }
   const accounts=computed(()=>(live.accounts&&live.accounts.accounts)||[]);
-  const label=(a)=>a.name+(a.uid ? " (UID "+a.uid+")" : "");
+  // a long name gives way, the UID never does
+  const short=(n,max)=>{ const c=[...n]; return c.length>max ? c.slice(0,max-1).join("").trim()+"…" : n; };
+  const label=(a)=>short(a.name,18)+(a.uid ? " (UID "+a.uid+")" : "");
   const all=()=>accounts.value.length>1 ? " của mọi tài khoản" : "";
   // what is wrong with the accounts that are not on the screen
   const others=computed(()=>accounts.value.filter(a=>a.id!==account && a.trouble));
@@ -39,19 +41,17 @@ export default {
   const doing=computed(()=>live.status.engine==="RUNNING" ? busyText(live.act&&live.act.busy, live.now) : "");
   const link=computed(()=>{ const h=live.health; if(!h || !alive()) return "";
    return h.degraded ? "Mất kết nối, đang thử lại" : "Kết nối tốt"+(h.recover_count ? ", đã phục hồi "+h.recover_count+" lần" : ""); });
-  return { live, alive, busy, err, open, bye, dark, flip, act, app, engine, fresh, doing, link, NAME, COLOR, account, showAccount, accounts, label, all, others, TROUBLE };
+  return { live, alive, busy, err, open, bye, dark, flip, act, app, engine, fresh, doing, link, NAME, COLOR, account, showAccount, accounts, short, label, all, others, TROUBLE };
  },
  template:`<header class="top">
-  <div class="wrap topbar row apart" :class="{full:active==='territory'}">
-   <div class="row" style="gap:6px 20px"><span class="brand">NTA Agent</span>
-    <select v-if="accounts.length>1" aria-label="Tài khoản" :value="account" @change="showAccount($event.target.value)" style="width:auto;max-width:380px"><option v-for="a in accounts" :key="a.id" :value="a.id">{{ label(a) }}{{ a.id===account ? "" : ", "+(NAME[a.engine]||a.engine).toLowerCase() }}</option></select>
-    <b v-else-if="accounts.length">{{ label(accounts[0]) }}</b>
-    <button v-for="a in others" :key="'t'+a.id" class="sm bad" @click="showAccount(a.id)">{{ a.name }}: {{ TROUBLE[a.trouble]||"cần xem" }}</button>
-    <span class="row tight"><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" :fill="COLOR[engine]"/></svg><b>{{ NAME[engine]||engine }}</b></span>
-    <span v-if="doing">{{ doing }}</span>
-    <span class="mu">{{ fresh }}</span>
-    <span v-if="link" class="mu" :class="{warn:live.health.degraded}">{{ link }}</span></div>
-   <div class="row tight">
+  <div class="wrap topbar row apart" :class="{full:active==='territory', open}">
+   <div class="row now"><span class="brand">NTA Agent</span>
+    <select v-if="accounts.length>1" aria-label="Tài khoản" :value="account" @change="showAccount($event.target.value)" class="acc" :title="(accounts.find(a=>a.id===account)||{}).name"><option v-for="a in accounts" :key="a.id" :value="a.id">{{ label(a) }}{{ a.id===account ? "" : ", "+(NAME[a.engine]||a.engine).toLowerCase() }}</option></select>
+    <b v-else-if="accounts.length" :title="accounts[0].name" style="white-space:nowrap">{{ label(accounts[0]) }}</b>
+    <button v-for="a in others" :key="'t'+a.id" class="sm bad cut" :title="a.name+': '+(TROUBLE[a.trouble]||'cần xem')" @click="showAccount(a.id)">{{ short(a.name,12) }}: cần xem</button>
+    <div class="stat"><div class="cut" :title="doing"><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" :fill="COLOR[engine]"/></svg><b style="margin:0 10px 0 6px">{{ NAME[engine]||engine }}</b>{{ doing }}</div>
+     <div class="mu cut" :title="fresh+(link ? '. '+link : '')"><span v-if="link" :class="{warn:live.health.degraded}">{{ link }}. </span>{{ fresh }}</div></div></div>
+   <div class="row tight keys">
     <span v-if="bye" class="warn">{{ bye }}</span><span v-if="err" role="alert" class="bad">{{ err }}</span>
     <button class="go" :disabled="busy||alive()" @click="act('start')">Bật</button>
     <button v-if="engine!=='PAUSED'" :disabled="busy||!alive()" @click="act('pause')">Tạm dừng</button>
