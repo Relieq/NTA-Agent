@@ -252,3 +252,48 @@ def test_a_full_army_held_by_the_formation_group_still_counts():
                                  [], {"G"}, {3106, 3201}, army_cap=0)
     assert [a["uid"] for a in plan["assign"]] == ["G"]
     assert plan["actions"] == [{"op": "recruit", "pawn_id": 3106, "army": None, "count": 9}]
+
+
+# ---- a dead pawn comes back: its slot is not recruited into (user 2026-12-29) -------------
+FIVE = [{"pawn_id": 3305, "armies": 2, "size": 9}]
+
+
+def _plan(armies, reserved=(), strike=("a", "b"), **kw):
+    return plan_composition_step(FIVE, armies, CITY, strike_uids=list(strike),
+                                 reserved_uids=set(reserved), unlocked_ids={3305}, army_cap=0, **kw)
+
+
+def test_no_recruit_for_a_pawn_being_revived():
+    armies = [_army("a", [3305] * 8, index=500), _army("b", [3305] * 9)]
+    assert _plan(armies)["actions"][0]["op"] == "rally"            # before: called home, refilled
+    r = _plan(armies, returning={"a": {3305: 1}})
+    assert r["actions"] == [] and r["done"] is False and r["awaiting"] == 1
+
+
+def test_only_the_real_gap_is_recruited():
+    armies = [_army("a", [3305] * 6), _army("b", [3305] * 9)]
+    r = _plan(armies, returning={"a": {3305: 2}})
+    assert r["actions"] == [{"op": "recruit", "pawn_id": 3305, "army": "a", "count": 1}]
+    armies[0]["drillPawns"] = [3305]                               # that one is in training now
+    assert _plan(armies, returning={"a": {3305: 2}})["actions"] == []
+
+
+def test_a_group_army_short_of_its_dead_pawn_still_fills_its_slot():
+    # it is held by the farm group: at 8 + 1 dead it used to be replaced by a NEW army
+    armies = [_army("a", [3305] * 8, index=500), _army("b", [3305] * 9)]
+    r = _plan(armies, reserved={"a"}, strike=["b"], returning={"a": {3305: 1}})
+    assert {x["uid"] for x in r["assign"]} == {"a", "b"} and r["actions"] == []
+
+
+def test_a_wiped_out_army_is_founded_anew_with_one_recruit():
+    r = _plan([_army("b", [3305] * 9)], strike=["b"], homeless={3305: 9})
+    assert r["actions"] == [{"op": "recruit", "pawn_id": 3305, "army": None, "count": 1}]
+    founded = {**_army("n", []), "drillPawns": [3305]}
+    r = _plan([_army("b", [3305] * 9), founded], strike=["b"], homeless={3305: 8})
+    assert r["actions"] == []                                      # the eight others walk in
+
+
+def test_a_donor_waiting_for_its_dead_pawn_is_left_alone():
+    armies = [_army("a", [3305] * 8), _army("b", [3305] * 9), _army("c", [3305] * 3)]
+    r = _plan(armies, returning={"c": {3305: 1}})
+    assert all(x["op"] != "move_pawn" for x in r["actions"])

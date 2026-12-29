@@ -30,6 +30,11 @@ def _count(army: dict, pawn_id: int) -> int:
               if int(p.get("id", 0) or 0) == pawn_id and not _is_hero(p))
 
 
+def _training(army: dict, pawn_id: int) -> int:
+    """Recruits of this type still in training for the army (``drillPawns`` = type ids)."""
+    return sum(1 for x in (army.get("drillPawns") or []) if str(x) == str(pawn_id))
+
+
 def _slots(target: list[dict]) -> list[tuple[int, int]]:
     """Expand target into per-army (pawn_id, size) slots."""
     out: list[tuple[int, int]] = []
@@ -40,7 +45,7 @@ def _slots(target: list[dict]) -> list[tuple[int, int]]:
 
 
 def _assign(target: list[dict], armies: list[dict], reserved: set,
-            strike_uids: list) -> list[dict]:
+            strike_uids: list, coming) -> list[dict]:
     """Map strike armies to (pawn_id, size) slots by type affinity (stable).
 
     Candidates are ALL non-reserved armies, busy or not (live 2026-09-25: after a
@@ -48,6 +53,7 @@ def _assign(target: list[dict], armies: list[dict], reserved: set,
     mixed army got picked). Persisted ``strike_uids`` keep priority for their slots;
     any slot they can't fill goes to the best remaining army by type affinity. A slot
     with no available army gets ``uid=None`` (the executor recruits a fresh army).
+    ``coming(uid, pawn_id)``: pawns on their way into an army (training, being revived).
     """
     persisted = set(strike_uids or [])
     pool = [a for a in armies if a["uid"] not in reserved or a["uid"] in persisted]
@@ -61,10 +67,11 @@ def _assign(target: list[dict], armies: list[dict], reserved: set,
         # an army holding NONE of the slot's type is never converted (live 2026-12-11: a
         # 9 Đao Khiên army was picked for a Song Thương slot and 8 of its pawns were about
         # to be dismissed) — such a slot is a new army, recruited fresh (uid None)
-        cands = sorted((a for a in pool if a["uid"] not in used and _count(a, pid) > 0),
+        cands = sorted((a for a in pool if a["uid"] not in used
+                        and _count(a, pid) + coming(a["uid"], pid) > 0),
                        key=lambda a, pid=pid: (
                            not (a["uid"] in persisted and _count(a, pid) > 0),
-                           -_count(a, pid), str(a["uid"])))
+                           -_count(a, pid) - coming(a["uid"], pid), str(a["uid"])))
         if cands:
             a = cands[0]
             used.add(a["uid"])
@@ -74,7 +81,8 @@ def _assign(target: list[dict], armies: list[dict], reserved: set,
     for row in assign:
         if row["uid"] is None:
             full = sorted((a for a in armies if a["uid"] in reserved and a["uid"] not in used
-                           and _count(a, row["pawn_id"]) >= row["size"]),
+                           and _count(a, row["pawn_id"]) + coming(a["uid"], row["pawn_id"])
+                           >= row["size"]),
                           key=lambda a: str(a["uid"]))
             if full:
                 row["uid"] = full[0]["uid"]
@@ -83,27 +91,55 @@ def _assign(target: list[dict], armies: list[dict], reserved: set,
 
 
 def plan_composition_step(target, armies, city_index, strike_uids, reserved_uids,
-                          unlocked_ids, army_cap, pawn_cap: int = 9):
-    """Return {assign, actions, done, blocked, report} — the next step toward target."""
+                          unlocked_ids, army_cap, pawn_cap: int = 9,
+                          returning: dict | None = None, homeless: dict | None = None):
+    """Return {assign, actions, done, blocked, report, awaiting} — the next step toward target.
+
+    ``returning`` ({army uid: {pawn id: n}}) and ``homeless`` ({pawn id: n}, their army is
+    gone) are pawns being revived (``rescue.coming_back``). Their slots are taken: recruiting
+    into them left the revived pawns without a place (user 2026-12-29). ``awaiting`` = how
+    many of them the strike armies still wait for."""
+    returning, homeless = returning or {}, dict(homeless or {})
+    in_training = {a["uid"]: a for a in armies}
+
+    def back(uid, pid) -> int:
+        return int((returning.get(str(uid)) or {}).get(pid, 0))
+
+    def coming(uid, pid) -> int:
+        return back(uid, pid) + _training(in_training.get(uid) or {}, pid)
+
+    def expected(uid) -> int:   # slots of the army that are spoken for
+        return (sum((returning.get(str(uid)) or {}).values())
+                + len((in_training.get(uid) or {}).get("drillPawns") or []))
     # Feasibility is judged over the USABLE pool (reserved/farm pawns are never pulled),
     # so a request isn't called feasible just because the farm holds the pawns.
     usable_armies = [a for a in armies if a["uid"] not in set(reserved_uids)]
-    report = assess_composition(target, usable_armies, unlocked_ids, army_cap)
-    assign = _assign(target, armies, set(reserved_uids), list(strike_uids or []))
+    # pawns on their way back are owned: no locked type is "short" because one is dead
+    ghosts = [{"id": pid, "uid": f"back{i}"} for i, pid in enumerate(
+        pid for u, box in list(returning.items()) + [("", homeless)]
+        if u not in {str(r) for r in reserved_uids} for pid, n in box.items() for _ in range(n))]
+    report = assess_composition(target, usable_armies + ([{"pawns": ghosts}] if ghosts else []),
+                                unlocked_ids, army_cap)
+    assign = _assign(target, armies, set(reserved_uids), list(strike_uids or []), coming)
     if not report.feasible:
         return {"assign": [a for a in assign if a["uid"]], "actions": [],
-                "done": False, "blocked": True, "report": report}
+                "done": False, "blocked": True, "report": report, "awaiting": 0}
 
     by_uid = {a["uid"]: a for a in armies}
     # Already complete (every slot has an army holding >= size of its type): done,
     # wherever those armies are — don't rally a finished group back from the map.
     if all(a["uid"] and _count(by_uid[a["uid"]], a["pawn_id"]) >= a["size"] for a in assign):
         return {"assign": assign, "actions": [], "done": True, "blocked": False,
-                "report": report}
+                "report": report, "awaiting": 0}
+    awaiting = sum(min(back(a["uid"], a["pawn_id"]),
+                       max(0, a["size"] - _count(by_uid[a["uid"]], a["pawn_id"])))
+                   for a in assign if a["uid"])
     strike_set = {a["uid"] for a in assign if a["uid"]}
-    # donors = the pool: not a strike army, not reserved, has pawns.
+    # donors = the pool: not a strike army, not reserved, has pawns, and no dead pawn of its
+    # own coming back (its roster and its free slot stay as they are).
     donors = [a for a in armies
-              if a["uid"] not in strike_set and a["uid"] not in set(reserved_uids)]
+              if a["uid"] not in strike_set and a["uid"] not in set(reserved_uids)
+              and not returning.get(str(a["uid"]))]
 
     # 1) RALLY: strike armies + donors that hold a needed target type must be at the city.
     needed_types = {int(t["pawn_id"]) for t in target}
@@ -111,7 +147,8 @@ def plan_composition_step(target, armies, city_index, strike_uids, reserved_uids
     for a in assign:
         # a strike army that is already complete needs nothing at the city: leave it be
         if (a["uid"] and by_uid[a["uid"]].get("index") != city_index
-                and _count(by_uid[a["uid"]], a["pawn_id"]) < a["size"]):
+                and _count(by_uid[a["uid"]], a["pawn_id"])
+                + coming(a["uid"], a["pawn_id"]) < a["size"]):
             scatter.append(a["uid"])
     for d in donors:
         if d.get("index") != city_index and any(_count(d, pid) for pid in needed_types):
@@ -119,7 +156,7 @@ def plan_composition_step(target, armies, city_index, strike_uids, reserved_uids
     if scatter:
         return {"assign": [a for a in assign if a["uid"]],
                 "actions": [{"op": "rally", "uids": scatter, "to": city_index}],
-                "done": False, "blocked": False, "report": report}
+                "done": False, "blocked": False, "report": report, "awaiting": awaiting}
 
     # 2) co-located: purge non-target from strike armies, pull target from the pool,
     #    then recruit the remainder. Everything uses only co-located, non-reserved donors.
@@ -155,9 +192,10 @@ def plan_composition_step(target, armies, city_index, strike_uids, reserved_uids
     need_room = {}
     for b in assign:
         if b["uid"]:
-            have_b = _count(by_uid[b["uid"]], b["pawn_id"])
+            have_b = _count(by_uid[b["uid"]], b["pawn_id"]) + coming(b["uid"], b["pawn_id"])
             need_room[b["uid"]] = min(b["size"] - have_b,
-                                      pawn_cap - len(by_uid[b["uid"]].get("pawns") or []))
+                                      pawn_cap - len(by_uid[b["uid"]].get("pawns") or [])
+                                      - expected(b["uid"]))
     for a in assign:
         if not a["uid"]:
             continue
@@ -196,7 +234,7 @@ def plan_composition_step(target, armies, city_index, strike_uids, reserved_uids
         if not a["uid"]:
             continue
         pid, sz = a["pawn_id"], a["size"]
-        need = sz - _count(by_uid[a["uid"]], pid)
+        need = sz - _count(by_uid[a["uid"]], pid) - coming(a["uid"], pid)
         while need > 0 and donor_pool.get(pid):
             src_uid, pawn_uid = donor_pool[pid].pop()
             actions.append({"op": "move_pawn", "from": src_uid, "pawn": pawn_uid, "to": a["uid"]})
@@ -211,18 +249,25 @@ def plan_composition_step(target, armies, city_index, strike_uids, reserved_uids
     usable += [by_uid[a["uid"]] for a in assign if a["uid"] and a["uid"] not in _seen]
     for pid in sorted(needed_types):
         want = sum(a["size"] for a in assign if a["pawn_id"] == pid)
-        deficit = max(0, want - count_owned(usable, pid))
+        on_the_way = sum(coming(a["uid"], pid) for a in assign
+                         if a["pawn_id"] == pid and a["uid"])
+        deficit = max(0, want - count_owned(usable, pid) - on_the_way - homeless.get(pid, 0))
+        if not deficit and homeless.get(pid) and any(
+                a["pawn_id"] == pid and not a["uid"] for a in assign):
+            deficit = 1   # their army was wiped out: one recruit founds the new one for them
         if deficit > 0:
             # target a strike army of this type that still has ROOM — NOT just the
             # first one (which may already be full: recruiting into a full army loops
             # on ecode.500019 and the other short armies never get filled).
             shorts = [a["uid"] for a in assign if a["pawn_id"] == pid and a["uid"]
-                      and _count(by_uid[a["uid"]], pid) < a["size"]
-                      and len(by_uid[a["uid"]].get("pawns") or []) < pawn_cap]
+                      and _count(by_uid[a["uid"]], pid) + coming(a["uid"], pid) < a["size"]
+                      and len(by_uid[a["uid"]].get("pawns") or []) + expected(a["uid"])
+                      < pawn_cap]
             actions.append({"op": "recruit", "pawn_id": pid,
                             "army": shorts[0] if shorts else None, "count": deficit})
 
     done = not actions and all(
         a["uid"] and _count(by_uid[a["uid"]], a["pawn_id"]) >= a["size"] for a in assign)
     return {"assign": [a for a in assign if a["uid"]], "actions": actions,
-            "done": done, "blocked": False, "report": report}
+            "done": done, "blocked": False, "report": report,
+            "awaiting": awaiting + sum(homeless.get(pid, 0) for pid in needed_types)}

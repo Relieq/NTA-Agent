@@ -47,12 +47,18 @@ def test_a_small_loss_is_accepted():
     assert _split(a, {"cereal": 750, "timber": 0, "stone": 0})[1] == ["c"]      # 37% lost
 
 
-def test_nearly_full_bags_free_places_starting_with_special_goods():
-    # 2 soldiers x 3 places, 5 chests: 2 places must be free -> one is claimed at a loss
-    a = _army(*[_chest(f"c{i}", (1, 400)) for i in range(4)], _chest("best", (1, 400), (9, 1)),
-              pawns=2)
+def test_a_chest_with_iron_or_books_is_claimed_even_when_storage_is_full():
+    a = _army(_chest("iron", (1, 400), (9, 1)), _chest("book", (2, 400), (7, 1)),
+              _chest("plain", (1, 400)))
     claim, hold = _split(a, FULL)
-    assert claim == ["best"] and len(hold) == 4
+    assert sorted(claim) == ["book", "iron"] and hold == ["plain"]
+
+
+def test_nearly_full_bags_free_places():
+    # 2 soldiers x 3 places, 5 chests: 2 places must be free -> one is claimed at a loss
+    a = _army(*[_chest(f"c{i}", (1, 400)) for i in range(5)], pawns=2)
+    claim, hold = _split(a, FULL)
+    assert len(claim) == 1 and len(hold) == 4
 
 
 class _Acts:

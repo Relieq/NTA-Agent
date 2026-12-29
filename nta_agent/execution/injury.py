@@ -16,7 +16,8 @@ def best_injured(injury_pawns: list[dict]) -> dict | None:
 
 
 def _occupancy(army: dict) -> int:
-    return len(army.get("pawns") or []) + len(army.get("curingPawns") or [])
+    return (len(army.get("pawns") or []) + len(army.get("curingPawns") or [])
+            + len(army.get("drillPawns") or []))
 
 
 def _is_rescue(a: dict) -> bool:

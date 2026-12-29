@@ -85,6 +85,35 @@ class OriginBook:
         return {o for o in (self.origin(u) for u in pawn_uids) if o}
 
 
+def coming_back(armies, injured, origin) -> tuple[dict, dict]:
+    """Pawns that will be alive again: dead ones, those being revived, those waiting in a
+    rescue army. ``({army uid: {pawn id: n}}, {pawn id: n})`` — by the army they belong to
+    (``origin(pawn uid)``), and those whose army no longer exists (or is unknown)."""
+    homes = {str(a.get("uid")) for a in armies or [] if not is_rescue(a)}
+    by_army: dict[str, dict[int, int]] = {}
+    homeless: dict[int, int] = {}
+    seen: set[str] = set()
+
+    def add(p, home) -> None:
+        uid, pid = str(p.get("uid")), int(p.get("id", 0) or 0)
+        if not pid or uid in seen:
+            return
+        seen.add(uid)
+        box = by_army.setdefault(home, {}) if home in homes else homeless
+        box[pid] = box.get(pid, 0) + 1
+
+    for a in armies or []:
+        own = str(a.get("uid"))
+        for p in a.get("curingPawns") or []:
+            add(p, origin(str(p.get("uid"))) if is_rescue(a) else own)
+        if is_rescue(a):
+            for p in a.get("pawns") or []:
+                add(p, origin(str(p.get("uid"))))
+    for p in injured or []:
+        add(p, origin(str(p.get("uid"))))
+    return by_army, homeless
+
+
 def _main_type(army: dict) -> int | None:
     from collections import Counter
     c = Counter(int(p.get("id", 0) or 0) for p in army.get("pawns") or [] if p.get("id"))
