@@ -345,3 +345,72 @@ def test_wounded_locked_armies_heal_instead_of_waiting_for_one_not_coming():
         return SimpleNamespace(win=len(plan.armies) >= 3 and full, loss_percent=0.0, pawn_survival=[])
     assert r._group_strike(_cands(), _plans_for(armies[:3]), predict, Acts(armies), st, set()) == "wait"
     assert "dig_heal_wait" in [k for k, _ in ev]
+
+
+# ---- the order within one kind of army (live 2026-12-29, cell (149,352)) ---- #
+def _shield(uid, at, hero=False):
+    a = _army(uid, at)
+    a["pawns"] = [{"uid": f"{uid}-p", "id": 3202, "lv": 3 if hero else 2, "hp": {0: 100, 1: 100}}]
+    return a
+
+
+def _hero_before_g3(plan):
+    """Clean only with the archers ahead and the hero's army (g2) before the other shields."""
+    o = [a["uid"] for a in plan.armies]
+    if plan.target == RICH and len(o) < 3:
+        return SimpleNamespace(win=False, loss_percent=100.0, pawn_survival=[])
+    ok = plan.target != RICH or o == ["g1", "g2", "g3"]
+    return SimpleNamespace(win=True, loss_percent=0.0 if ok else 11.1, pawn_survival=[])
+
+
+def _plans_by_kind(armies):
+    from nta_agent.execution.order_strategies import colocated_orders
+    return lambda i: [Plan(armies=o, target=i, label=lab, prediction=None)
+                      for lab, o in colocated_orders(armies)]
+
+
+def test_the_strike_uses_the_order_the_cell_was_chosen_with():
+    ev = []
+    r = _rule(ev)
+    r._dig_stage = lambda cell, members, *_: RICH - 1
+    far = [_army("g1", RICH - 1), _shield("g2", RICH - 2, True), _shield("g3", RICH - 3)]
+    assert r._group_strike(_cands(), _plans_by_kind(far), _hero_before_g3, Acts(far), STATE,
+                           set()) == "gather"
+    # gathered; the game now lists the two shield armies the other way round
+    here = [_army("g1", RICH - 1), _shield("g3", RICH - 1), _shield("g2", RICH - 1, True)]
+    out = r._group_strike(_cands(), _plans_by_kind(here), _hero_before_g3, Acts(here), STATE, set())
+    assert isinstance(out, Plan) and [a["uid"] for a in out.armies] == ["g1", "g2", "g3"]
+    assert "group_strike_drop" not in [k for k, _ in ev]
+
+
+def test_another_line_up_is_tried_before_choosing_and_before_giving_up():
+    import time
+    here = [_army("g1", RICH - 1), _shield("g3", RICH - 1), _shield("g2", RICH - 1, True)]
+    r = _rule([])
+    assert r._whole_group_wins(_cands()[1], here, _hero_before_g3, 0)
+    r = _rule([])                             # the lock came back from disk: no order known
+    r._group_target = (RICH, time.time())
+    out = r._group_strike(_cands(), _plans_by_kind(here), _hero_before_g3, Acts(here), STATE, set())
+    assert isinstance(out, Plan) and [a["uid"] for a in out.armies] == ["g1", "g2", "g3"]
+
+
+def test_no_extra_line_ups_for_a_cell_the_group_loses():
+    here = [_army("g1", RICH - 1), _shield("g3", RICH - 1), _shield("g2", RICH - 1, True)]
+    asked = []
+
+    def lose(plan):
+        asked.append(1)
+        return SimpleNamespace(win=False, loss_percent=100.0)
+    assert not _rule([])._whole_group_wins(_cands()[1], here, lose, 0)
+    assert len(asked) == 2                    # archers first, shields first
+
+
+def test_line_ups_skip_twins_and_keep_a_forced_order():
+    from nta_agent.execution.order_strategies import lineup_orders
+    g = [_army("a", 1), _army("b", 1), _shield("s", 1), _shield("h", 1, True)]
+    def names(order):
+        return [[x["uid"] for x in o] for _l, o in lineup_orders(g, order)]
+    assert names("dps_first") == [["a", "b", "h", "s"]]      # a and b fight the same
+    assert sorted(names("auto")) == [["a", "b", "h", "s"], ["h", "s", "a", "b"]]
+    five = [{**_army(str(i), 1), "pawns": [{"id": 3305, "lv": i}]} for i in range(5)]
+    assert len(lineup_orders(five)) == 12
