@@ -7,7 +7,7 @@ from here.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from nta_agent.io.adb import GAME_ACTIVITY
 
@@ -24,6 +24,7 @@ class Profile:
     name: str
     distinct_id: str = ""
     logged_in: bool = False
+    token: str = field(default="", repr=False)
 
 
 def data_path(user: int, package: str = PACKAGE) -> str:
@@ -61,10 +62,11 @@ def find_games(dm) -> list[Profile]:
         start_profile(dm, user)
         try:
             did = read_distinct_id(dm, user)
-            ok = bool(did) and len(bootstrap.read_account_token(dm, user=user)) >= 32
+            token = bootstrap.read_account_token(dm, user=user)
         except Exception:       # the game was never opened there: no files yet
-            did, ok = "", False
-        out.append(Profile(user, name, did, ok))
+            did, token = "", ""
+        ok = bool(did) and len(token) >= 32
+        out.append(Profile(user, name, did, ok, token if ok else ""))
     return out
 
 

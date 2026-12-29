@@ -1,4 +1,5 @@
 import { getJSON, postJSON } from "../api.js";
+import { keyOf } from "../account.js";
 import { live, landOf, alive, refresh } from "../live.js";
 import { TerrMap, MW, near4 } from "../map.js";
 import { cell, xy, dur, num, list, doing, whyCell } from "../words.js";
@@ -31,7 +32,7 @@ export default {
   const drawing=ref(false), route=ref([]), routeDirty=ref(false), fortSel=ref([]), hint=ref("");
   // What past evaluations learned about cells. Kept when the drawing is cleared or cancelled,
   // so the player can redraw with them in view; cleared only on request.
-  const marks=ref(read("nta.digMarks",{})||{}); let lastEval=0;
+  const marks=ref(read(keyOf("nta.digMarks"),{})||{}); let lastEval=0;
   const b0=Number(read("nta.digBuffer",2)); const digBuffer=ref(b0>=0&&b0<=6 ? b0 : 2);
   const kinds=new Map(), gain=new Map();   // gain: cells a fort may stand on -> rich cells it would serve
   const map=new TerrMap({ layers, get sel(){ return sel.value; }, get route(){ return route.value; }, get marks(){ return marks.value; },
@@ -81,8 +82,8 @@ export default {
    (d.route||[]).forEach(i=>{ delete m[i]; });
    (d.errors||[]).forEach(e=>{ m[ix(e.xy)]={k:"err", why:e.why}; });
    (d.hard||[]).forEach((h,n)=>{ const l=(d.hard_loss||[])[n]; m[ix(h)]={k:"hard", loss:l==null?null:l}; });
-   marks.value=m; keep("nta.digMarks",m); }
-  function clearMarks(){ marks.value={}; keep("nta.digMarks",{}); }
+   marks.value=m; keep(keyOf("nta.digMarks"),m); }
+  function clearMarks(){ marks.value={}; keep(keyOf("nta.digMarks"),{}); }
   async function loadDig(){ const g=await getJSON("/api/dig"); if(!g) return; dig.value=g;
    if(g.draft){ mergeEval(g.draft);
     if(!route.value.length && !drawing.value) route.value=(g.draft.route||[]).slice();

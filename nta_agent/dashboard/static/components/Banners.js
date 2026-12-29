@@ -63,13 +63,16 @@ export default {
     <pre v-if="showLog" class="err">{{ (live.status.log_tail||[]).join("\\n") }}</pre></div>
    <button v-if="(live.status.log_tail||[]).length" @click="showLog=!showLog">{{ showLog ? "Ẩn lỗi" : "Xem lỗi" }}</button></div>
   <div v-if="offline" role="status" class="banner warn"><div><strong>Mất kết nối với máy chủ game</strong><br>Agent đang thử nối lại.<template v-if="live.health.recover_count"> Đã tự phục hồi {{ live.health.recover_count }} lần trong phiên này.</template></div></div>
-  <div v-if="al.login_block" role="alert" class="banner" :class="['maintenance','maintenance_over'].includes(al.login_block.reason) ? 'warn' : 'bad'"><div>
+  <div v-if="al.login_block" role="alert" class="banner" :class="['maintenance','maintenance_over','login_elsewhere','emulator_busy'].includes(al.login_block.reason) ? 'warn' : 'bad'"><div>
    <template v-if="al.login_block.reason==='banned'"><strong>Tài khoản game đang bị khóa</strong><br>
     Agent đã dừng và không đăng nhập nữa.<template v-if="al.login_block.type"> Mã lý do {{ al.login_block.type }}.</template><template v-if="al.login_block.until"> Khóa tới {{ when(al.login_block.until) }}.</template> Mở game để xem lý do.</template>
    <template v-else-if="al.login_block.reason==='maintenance'"><strong>Máy chủ bảo trì</strong><br>
     Agent đã thoát game.<template v-if="al.login_block.starts"> Bắt đầu {{ when(al.login_block.starts) }}.</template><template v-if="al.login_block.until"> Dự kiến xong {{ when(al.login_block.until) }}.</template> Khi máy chủ mở lại, trang này sẽ báo.</template>
    <template v-else-if="al.login_block.reason==='maintenance_over'"><strong>Máy chủ đã mở lại sau bảo trì</strong><br>Agent vẫn đang dừng.</template>
    <template v-else-if="al.login_block.reason==='server_kicked'"><strong>Máy chủ đã đưa tài khoản ra khỏi game</strong><br>Agent đã dừng và không tự đăng nhập lại.</template>
+   <template v-else-if="al.login_block.reason==='login_elsewhere'"><strong>Tài khoản đang đăng nhập ở máy khác</strong><br>Agent đã dừng để không giành với người đang chơi. Bấm Bật khi muốn agent chơi tiếp, lúc đó máy kia sẽ bị đẩy ra.</template>
+   <template v-else-if="al.login_block.reason==='other_banned'"><strong>{{ al.login_block.detail }} đang bị game khóa</strong><br>Agent của tài khoản này cũng đã dừng để bạn quyết định. Muốn chạy tiếp thì bấm Bật.</template>
+   <template v-else-if="al.login_block.reason==='emulator_busy'"><strong>Đang chờ bạn đóng game của tài khoản kia</strong><br>Agent cần LDPlayer để đăng nhập lại. Đóng game đang mở trong LDPlayer thì agent tự làm tiếp trong khoảng một phút.</template>
    <template v-else-if="al.login_block.reason==='security'"><strong>Máy chủ từ chối đăng nhập: xác minh thất bại (mã 500114)</strong><br>
     Có thể game đã bắt buộc đăng nhập bảo mật. Agent không tự vượt được, cần bạn quyết định hướng xử lý.</template>
    <template v-else><strong>Máy chủ báo phiên bản game quá cũ (mã 500060)</strong><br>

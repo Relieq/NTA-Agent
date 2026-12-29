@@ -172,7 +172,7 @@ class BrainService:
         if not issues:
             return []
         return [{"text": "Không tạo được nhóm quân theo yêu cầu: " + "; ".join(issues),
-                 "why": "army composition blocked — cần bạn xử lý (mở binh chủng / tăng slot đội)"}]
+                 "why": "Cần bạn xử lý: mở binh chủng hoặc tăng số đội."}]
 
     def _expansion_advice(self, want, rationale) -> list:
         """The pattern the brain would pick, relayed to the player (who owns it)."""

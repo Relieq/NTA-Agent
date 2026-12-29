@@ -13,6 +13,10 @@ class ConfigError(Exception):
     """A required runtime configuration value is missing or invalid."""
 
 
+def brain_auto() -> bool:
+    return str(settings.get("brain_auto") or "0").strip().lower() in ("1", "true", "yes", "on")
+
+
 @dataclass
 class RuntimeConfig:
     distinct_id: str
@@ -267,6 +271,5 @@ class RuntimeConfig:
             keep_awake=str(env.get("NTA_KEEP_AWAKE") or settings.get("keep_awake") or "1")
             .strip().lower() not in ("0", "false", "no", "off", "tắt", "tat"),
             account=acc.id, android_user=acc.android_user,
-            brain_auto=str(settings.get("brain_auto") or "0").strip().lower()
-            in ("1", "true", "yes", "on"),
+            brain_auto=brain_auto(),
         )

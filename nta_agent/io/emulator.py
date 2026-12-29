@@ -219,6 +219,12 @@ def default_power(adb_path: str, serial: str) -> EmulatorPower | None:
     from nta_agent import settings
     if str(settings.get("auto_emulator") or "1").strip().lower() in ("0", "false", "no", "off", "tắt"):
         return None
+    return power_for(adb_path, serial)
+
+
+def power_for(adb_path: str, serial: str) -> EmulatorPower | None:
+    """The same, for something the player asked for (``auto_emulator`` does not matter)."""
+    from nta_agent import settings
     console = find_console(adb_path)
     if not console:
         return None

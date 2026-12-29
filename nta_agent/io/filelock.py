@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
+from typing import Self
 
 
 class LockTimeout(TimeoutError):
@@ -63,7 +64,7 @@ class FileLock:
         finally:
             f.close()
 
-    def __enter__(self) -> FileLock:
+    def __enter__(self) -> Self:
         self.acquire()
         return self
 

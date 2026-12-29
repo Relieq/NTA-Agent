@@ -131,6 +131,8 @@ const EVENTS = {
  login_security_required: () => [ERR, "Máy chủ từ chối đăng nhập: xác minh thất bại (mã 500114)"],
  maintenance: (d) => [WARN, (d.why === "announced" ? "Máy chủ sắp bảo trì, agent đã thoát game" : "Máy chủ đang bảo trì, agent đã dừng") + (d.until ? ", dự kiến xong " + new Date(d.until * 1000).toLocaleString("vi-VN") : "")],
  maintenance_over: () => [REST, "Máy chủ đã mở lại, agent vẫn dừng"],
+ login_elsewhere: () => [ERR, "Tài khoản đăng nhập ở máy khác, agent đã dừng"], other_banned: (d) => [ERR, "Agent dừng vì "+d+" bị game khóa"],
+ emulator_busy: () => [REST, "Chờ bạn đóng game của tài khoản kia để đăng nhập lại"], emulator_free: () => [REST, "LDPlayer đã rảnh, đăng nhập lại"],
  server_kicked: () => [ERR, "Máy chủ đưa tài khoản ra khỏi game, agent đã dừng"],
  account_banned: () => [ERR, "Tài khoản game bị khóa, agent đã dừng"],
  free_wheel: (d) => [REST, "Quay vòng quay miễn phí, hôm nay " + d.today + " lượt"],

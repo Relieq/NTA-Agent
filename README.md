@@ -288,12 +288,30 @@ Chỉ cần LDPlayer khi:
 | Mục | Ý nghĩa |
 |---|---|
 | OpenAI API key | Tuỳ chọn. Bật bộ não chiến lược + chat. Tính phí vào tài khoản OpenAI của bạn; nút **Kiểm tra OpenAI key** thử key miễn phí. |
+| Bộ não tự chạy | Mặc định tắt: chỉ tốn phí khi bạn nhắn ở mục Ra lệnh. Bật thì agent tự gọi OpenAI vài phút một lần để viết khuyến nghị và rút bài học. |
 | Model / Giới hạn lượt gọi | Chọn model từ danh sách lấy theo tài khoản OpenAI của bạn (mặc định `gpt-4o-mini`) và số lần gọi tối đa mỗi phiên. |
 | XXTEA key | Để trống: app tự tìm khoá trong bản game của bạn. Chỉ nhập khi bước 5 báo không tìm được. |
 | adb.exe / Thiết bị ADB | Chỉ cần khi app không tự dò được. |
 
 Key được **mã hoá bằng tài khoản Windows của bạn**: copy file sang máy khác sẽ không đọc
 được. Bảng điều khiển không bao giờ hiện lại key đầy đủ.
+
+## Nhiều tài khoản trên một máy
+
+Chạy được nhiều tài khoản từ một bảng điều khiển, dùng chung một máy ảo LDPlayer. Mỗi tài khoản nằm trong một
+**hồ sơ Android** riêng (Android 14 cho tối đa 4 hồ sơ), có agent, cài đặt và nhật ký riêng.
+
+1. Trong LDPlayer: Cài đặt Android → Hệ thống → Nhiều người dùng, thêm một hồ sơ. Cài game trong hồ sơ đó từ
+   Play Store rồi đăng nhập tài khoản thứ hai.
+2. Trên bảng điều khiển: Cài đặt → Tài khoản → **Tìm tài khoản** → **Thêm**. Agent của tài khoản mới đang tắt; các lựa
+   chọn được chép từ tài khoản 1, trừ phần chọn đội.
+3. Chọn tài khoản ở góc trên bên trái rồi bấm **Bật**. Nút **Mở game** mở game của đúng tài khoản đang xem.
+
+- **Chuyển từ máy khác sang:** ở máy cũ bấm **Xuất dữ liệu**, ở máy này bấm **Nhập dữ liệu**. File không có mã đăng nhập hay
+  tin nhắn. Mỗi tài khoản chỉ nên chạy agent trên một máy.
+- **Đăng nhập ở máy khác:** agent của tài khoản đó dừng hẳn và chờ bạn bấm Bật. Tài khoản kia vẫn chạy.
+- **Một tài khoản bị game khóa:** mọi agent dừng, bạn tự quyết có bật lại tài khoản kia không.
+- Khi agent cần LDPlayer để đăng nhập lại mà bạn đang mở game của tài khoản kia, nó chờ bạn đóng game.
 
 ## Cập nhật
 
@@ -315,6 +333,7 @@ Mọi thứ của riêng bạn nằm ở `%LOCALAPPDATA%\NTA-Agent\`:
 - `token.txt`: token đăng nhập game
 - `gamedata\`: dữ liệu game trích từ APK của bạn
 - `run\`: trạng thái agent, nhật ký (`agent.log`, `errors.jsonl`)
+- `accounts\`: token, trạng thái và nhật ký của các tài khoản thêm vào
 - `backups\`: các bản app cũ
 
 **Gỡ cài đặt:** xoá thư mục app và thư mục `%LOCALAPPDATA%\NTA-Agent`.
