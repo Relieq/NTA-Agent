@@ -10,11 +10,6 @@ def test_owned_neighbors_counts_4dir():
     assert owned_neighbors(c, set(), W) == 0
 
 
-def test_spiral_prefers_fewest_owned_neighbors_then_loss():
-    a = sort_key("spiral", owned_neighbors=1, land_value=10, loss_percent=30)
-    b = sort_key("spiral", owned_neighbors=2, land_value=99, loss_percent=0)
-    assert a < b  # 1-neighbor beats 2-neighbor regardless of value
-
 
 def test_octopus_prefers_high_value_then_loss():
     rich = sort_key("octopus", owned_neighbors=3, land_value=50, loss_percent=40)
@@ -30,3 +25,11 @@ def test_hybrid_value_then_exposure_then_loss():
 
 def test_unknown_mode_falls_back_to_loss():
     assert sort_key("none", owned_neighbors=9, land_value=0, loss_percent=5) == (5,)
+
+
+def test_a_profile_that_still_says_spiral_becomes_octopus(tmp_path):
+    from nta_agent.execution.profile import load_profile
+    p = tmp_path / "profile.json"
+    p.write_text('{"occupy": {"expansion": "spiral", "max_loss": 3}}', encoding="utf-8")
+    occ = load_profile(p).occupy
+    assert occ["expansion"] == "octopus" and occ["max_loss"] == 3

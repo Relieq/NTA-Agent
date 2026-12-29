@@ -35,7 +35,7 @@ def _old_pick(rule, cands, plans_for, predict, mode, values, max_loss):
     return scored[0][2] if scored else None
 
 
-@pytest.mark.parametrize("mode", ["spiral", "octopus", "hybrid"])
+@pytest.mark.parametrize("mode", ["octopus", "hybrid"])
 @pytest.mark.parametrize("seed", range(40))
 def test_same_pick_as_simulating_everything(mode, seed, monkeypatch):
     rnd = random.Random(seed)
@@ -187,9 +187,8 @@ def test_the_way_to_rich_land_never_costs_a_loss_or_many_forecasts(monkeypatch):
     assert pick.target == 101 and len(sims) == 1 + 8
 
 
-def test_no_map_or_spiral_keeps_the_nearest(monkeypatch):
+def test_no_map_keeps_the_nearest(monkeypatch):
     rule = _line_rule(monkeypatch, {1: 3})
-    for mode, steps in (("octopus", {}), ("spiral", {101: 5, 103: 1})):
-        rule.rich_steps = lambda steps=steps: steps
-        assert rule._expansion_select(_cells(101, 103), _one_army(100), _clean([]), mode,
-                                      starts={100}).target == 101
+    rule.rich_steps = dict
+    assert rule._expansion_select(_cells(101, 103), _one_army(100), _clean([]), "octopus",
+                                  starts={100}).target == 101

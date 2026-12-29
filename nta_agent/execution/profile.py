@@ -82,6 +82,8 @@ def load_profile(path) -> Profile:
     except (FileNotFoundError, ValueError, OSError):
         data = {}
     merged = _merge(DEFAULT_PROFILE, data if isinstance(data, dict) else {})
+    if merged["occupy"].get("expansion") == "spiral":   # dropped 2026-12-29
+        merged["occupy"]["expansion"] = "octopus"
     return Profile(army=merged["army"], occupy=merged["occupy"], notes=merged["notes"],
                    build=merged["build"], revive=merged["revive"], leveling=merged["leveling"],
                    logistics=merged["logistics"], forge=merged["forge"])

@@ -200,9 +200,9 @@ def test_confirmed_strike_is_saved_and_sent_to_the_agent(tmp_path):
 
 def test_applied_edits_are_described_in_words(tmp_path):
     from nta_agent.dashboard.server import describe_edits
-    lines = describe_edits({"occupy": {"expansion": "spiral", "loot": {"enabled": False}},
+    lines = describe_edits({"occupy": {"expansion": "hybrid", "loot": {"enabled": False}},
                             "revive": {"enabled": True}, "army": {"strike_target": []}})
-    assert "Kiểu mở rộng đất → spiral" in lines and "Ưu tiên nhặt rương → tắt" in lines
+    assert "Kiểu mở rộng đất → hybrid" in lines and "Ưu tiên nhặt rương → tắt" in lines
     assert "Tự hồi sinh lính → bật" in lines and "Huỷ mục tiêu gom quân" in lines
 
 

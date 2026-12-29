@@ -702,7 +702,6 @@ class OccupyCell:
     chest_saving: object = None  # rich cells left for the next stamina refill (dashboard)
     poor_hold_path: object = None  # file: how long the poor cells have waited today
     _poor_hold: object = None      # PoorHold
-    _rich_first: bool = False      # the rich cells can use all the stamina: they come first
     _can: dict = field(default_factory=dict)    # cell -> (our forecasts could take it, when)
     _stamina: int = 0          # stamina on hand this sweep (a chest only drops if it covers the cost)
     _main: int = 0             # main city index this sweep (distance picks the landAttr row)
@@ -848,7 +847,7 @@ class OccupyCell:
         """Pick the winnable target that best fits the expansion pattern.
 
         Respects the same max_loss cap as farming; ranks survivors by the
-        preset's key (spiral: least exposure; octopus: richest land; hybrid).
+        preset's key (octopus: richest land; hybrid: then least exposure).
 
         ``starts``: cells where the armies that may be sent stand. They bound how near
         any plan for a cell can be, so equally good cells are tried nearest first and the
@@ -866,9 +865,6 @@ class OccupyCell:
                            loss_percent=0.0)[:-1]
             if mode in ("octopus", "hybrid"):   # richness-driven modes: take the lands whose chest we can pay
                 key = (0 if self._chest_pays(c, cfg) else 1,) + key
-            elif self._rich_first:              # not enough stamina for all: richest first here too
-                pays = self._chest_pays(c, cfg)
-                key = (0 if pays else 1, -land_value(cfg, c.land_id) if pays else 0) + key
             return key
 
         # The loss only breaks ties inside one head, so simulate head by head (best
@@ -1235,7 +1231,6 @@ class OccupyCell:
         from nta_agent.execution.expansion import land_value
         from nta_agent.execution.treasure_model import need_stamina
         cfg, now = self._config(), _time.time()
-        self._rich_first = False
         if cfg is None or state.unlimited_stamina:
             self.chest_saving = None
             return set()
@@ -1255,7 +1250,6 @@ class OccupyCell:
                          "beatable": can or now - at > 86400})
         kept, info = keep_for_refill(rows, self._stamina)
         need = rich_need(rows, self._stamina)
-        self._rich_first = need > 0 and need >= self._stamina
         wait = {i for i, n in poor if need > 0 and self._stamina - need < n}
         if self._poor_hold is None:
             self._poor_hold = PoorHold(self.poor_hold_path)

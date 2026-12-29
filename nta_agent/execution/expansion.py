@@ -1,8 +1,6 @@
 """Territory-expansion presets: bias which winnable cell to occupy next.
 
-Two common patterns (user 2026-09-18, see memory nta-agent-strategy):
-- **spiral (xoắn ốc):** each new cell touches only ONE owned cell — single-file,
-  minimal exposure, easy to wall off when attacked (no protection mode).
+Patterns (the one-cell-wide "spiral" was dropped, user 2026-12-29):
 - **octopus (bạch tuộc):** reach toward / grab resource-rich (lv5) land fast to
   lock it from the enemy (you can only occupy adjacent cells).
 - **hybrid:** value first, then low exposure.
@@ -13,7 +11,7 @@ winnability/budget. `owned_neighbors` = how many 4-neighbours are already owned;
 """
 from __future__ import annotations
 
-MODES = ("spiral", "octopus", "hybrid")
+MODES = ("octopus", "hybrid")
 
 _NEIGHBORS = ((-1, 0), (1, 0), (0, -1), (0, 1))
 
@@ -35,8 +33,6 @@ def land_value(config, land_id: int) -> int:
 def sort_key(mode: str, *, owned_neighbors: int, land_value: int,
              loss_percent: float) -> tuple:
     """Ranking key for a winnable candidate — lower is preferred."""
-    if mode == "spiral":
-        return (owned_neighbors, loss_percent)
     if mode == "octopus":
         return (-land_value, loss_percent)
     if mode == "hybrid":

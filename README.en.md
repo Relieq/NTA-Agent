@@ -89,8 +89,8 @@ the other line. **Smelting** stays yours: choose the vice equips, preview, confi
 <img src="docs/images/territory.png" alt="Territory map" width="760">
 
 A live territory map: owned cells, borders, enemies, and the suggested zone for building a
-**fort** (click a cell and the agent builds it). Expansion follows a spiral or octopus
-pattern depending on how close the enemy is.
+**fort** (click a cell and the agent builds it). Expansion reaches for the
+richest land first.
 
 **⛏ Dig along a path you draw:** press **✏ Vẽ đường dig**, hold the left button and **drag over the
 cells** (start on your land or on a cell touching an ally's land; drag back to erase; Shift or right-drag pans).

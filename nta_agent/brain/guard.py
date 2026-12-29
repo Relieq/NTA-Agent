@@ -6,7 +6,7 @@ import types
 import unicodedata
 
 _ROLES = {"archer", "tank"}
-_EXPANSION = {"none", "spiral", "octopus", "hybrid"}
+_EXPANSION = {"none", "octopus", "hybrid"}
 _OCCUPY_ORDER = {"auto", "tank_first", "dps_first"}
 _LESSON_TRIGGER_KEYS = {"monster_id", "resource", "goal"}
 

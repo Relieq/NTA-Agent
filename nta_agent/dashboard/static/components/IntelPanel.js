@@ -2,7 +2,7 @@ import { getJSON, postJSON, usePolling, useHidden } from "../api.js";
 import { live } from "../live.js";
 import { cell, clock, dur, num, resName } from "../words.js";
 const { ref, computed } = window.Vue;
-const TYPE={defense:"Phòng thủ", fort:"Cứ Điểm", expansion:"Mở rộng", economy:"Kinh tế", farm:"Farm"};
+const TYPE={defense:"Phòng thủ", fort:"Cứ Điểm", economy:"Kinh tế", farm:"Farm"};
 const KIND={battle_loss:"Tổn thất trận", res_depletion:"Cạn tài nguyên", stuck_goal:"Mục tiêu kẹt"};
 const ORDER={tank_first:"đội đỡ đòn vào trước", dps_first:"đội sát thương vào trước"};
 const RULE={leveling:"nâng cấp lính", forge:"rèn", recruit:"chiêu mộ", build:"xây dựng", occupy:"chiếm ô"};
