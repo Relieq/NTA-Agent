@@ -719,6 +719,7 @@ class OccupyCell:
     _state_ref: object = None  # stashed for act()'s formation optimization
     _land_ref: int = 0
     _cells: object = None      # CellMemory: what the server said about the frontier cells
+    _protection: object = None   # Protection: land we may not attack yet
     _sim_fail: str = ""        # last reason the engine sim was skipped (diagnostic)
     chest_saving: object = None  # rich cells left for the next stamina refill (dashboard)
     poor_hold_path: object = None  # file: how long the poor cells have waited today
@@ -1061,14 +1062,20 @@ class OccupyCell:
                 return order
         return default
 
-    def _note_verdict(self, cell, *, why, loss=None, monster=None):
+    def _protected(self):
+        if self._protection is None:
+            from nta_agent.execution.protection import Protection
+            self._protection = Protection()
+        return self._protection
+
+    def _note_verdict(self, cell, *, why, loss=None, monster=None, until=None):
         """Remember the best forecast of this sweep for a cell, for the dashboard only
         ("why was this cell left alone"). Nothing in the rule reads it back."""
         import time as _time
         cell, now = int(cell), _time.time()
         old = self.cell_verdicts.get(cell)
         rank = (why != "win", 1e9 if loss is None else loss)
-        if (old is not None and now - old["at"] < 60 and why not in ("avoid", "taken", "save", "rich_first")
+        if (old is not None and now - old["at"] < 60 and why not in ("avoid", "taken", "save", "rich_first", "protected")
                 and (old["why"] != "win", 1e9 if old.get("loss") is None else old["loss"]) <= rank):
             return
         row = {"why": why, "at": now}
@@ -1076,6 +1083,8 @@ class OccupyCell:
             row["loss"] = loss
         if monster is not None:
             row["monster"] = monster
+        if until is not None:
+            row["until"] = until
         self.cell_verdicts[cell] = row
 
     def _defensive_select(self, cands, plans_for, predict, enemy):
@@ -1841,6 +1850,12 @@ class OccupyCell:
                     self._note_verdict(c.index, why="taken")
             coming = [c for c in cands if int(c.index) in taken]
             cands = [c for c in cands if int(c.index) not in taken]
+        # land near a city still under protection: the server refuses the attack, after our
+        # army has walked there (live 2026-12-29: 8 refusals at one cell)
+        safe = self._protected().until([c.index for c in cands], state, actions)
+        for i, end in safe.items():
+            self._note_verdict(i, why="protected", until=end)
+        cands = [c for c in cands if int(c.index) not in safe]
         # guardians the player has said to leave alone for now (occupy.avoid_monsters; user
         # 2026-12-21: every pawn lost today died to 4109, which the forecast called clean)
         avoid = set()
@@ -2352,6 +2367,13 @@ class OccupyCell:
         except Exception as e:
             self._cooldown = self.fail_cooldown
             ecode = str(e).split("ecode.")[-1][:6] if "ecode." in str(e) else ""
+            from nta_agent.execution.protection import REFUSED
+            if ecode in REFUSED:
+                self._protected().refuse(target)
+                if self.on_event:
+                    self.on_event("occupy_protected", {"target": target,
+                                                       "target_xy": [target % 600, target // 600]})
+                return
             # The server refused the WHOLE occupy: 500080 "in drill ground" (an army with a
             # leveling pawn) or 500081 "armies are enough" (more armies than the cell takes,
             # or others already marching there). Not a crash — back off — but REPORT it:
