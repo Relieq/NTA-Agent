@@ -970,6 +970,38 @@ def cancel_build(cfg, uid, lv) -> dict:
     return {"ok": True}
 
 
+def read_heroes(cfg) -> dict:
+    """The agent's hero view + the soldiers each ready hero could be given to."""
+    from nta_agent.execution import heroes
+    try:
+        view = json.loads(Path(cfg.heroes_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"hall_lv": 0, "slots": [], "choices": [], "soldiers": {}}
+    armies = _armies_from_disk(cfg)
+    view["soldiers"] = {str(s["hero"]["id"]): heroes.soldiers_for(s["hero"]["pawn_id"], armies)
+                        for s in view["slots"] if s["state"] == heroes.FREE}
+    return view
+
+
+def order_hero(cfg, what: str, body: dict) -> dict:
+    """The player confirmed a hero for a slot / a soldier for a hero: checked, then sent to
+    the agent, which checks again on the live state."""
+    from nta_agent.execution import heroes
+    view, hid = read_heroes(cfg), int(body["hero_id"])
+    if what == "worship":
+        cmd = {"action": "worship_hero", "slot": int(body["slot"]), "hero_id": hid}
+        why = heroes.check_worship(view, cmd["slot"], hid)
+    else:
+        cmd = {"action": "avatar_hero", "hero_id": hid, "army_uid": str(body["army_uid"]),
+               "pawn_uid": str(body["pawn_uid"])}
+        why, _ = heroes.check_avatar(view, _armies_from_disk(cfg), hid, cmd["army_uid"],
+                                     cmd["pawn_uid"])
+    if why:
+        return {"ok": False, "error": "Không làm được: " + why}
+    append_command(cfg.commands_path, cmd)
+    return {"ok": True}
+
+
 def _read_pending_forts(cfg) -> list:
     """Fort cells queued to build (waiting on resources), as [{index, x, y}]."""
     from nta_agent.runtime import fort_queue
@@ -1491,6 +1523,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, read_build_rejections(cfg))
         elif parsed.path == "/api/decisions":
             self._json(200, read_json_array(cfg.decisions_path))
+        elif parsed.path == "/api/heroes":
+            self._json(200, read_heroes(cfg))
         elif parsed.path == "/api/equipment":
             self._json(200, read_json_array(cfg.equipment_path))
         elif parsed.path == "/api/armies":
@@ -1729,6 +1763,16 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError, TypeError):
                     pass
             r = dig_command(cfg, op, body)
+            self._json(200 if r["ok"] else 400, r)
+            return
+        if parsed.path in ("/api/heroes/worship", "/api/heroes/avatar"):
+            body = self._body()
+            if body is None:
+                return
+            try:
+                r = order_hero(cfg, parsed.path.rsplit("/", 1)[1], body)
+            except (ValueError, TypeError, KeyError):
+                r = {"ok": False, "error": "yêu cầu không hợp lệ"}
             self._json(200 if r["ok"] else 400, r)
             return
         if parsed.path in ("/api/city/build", "/api/city/cancel", "/api/build/cancel",

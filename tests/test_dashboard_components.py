@@ -7,7 +7,7 @@ import pytest
 
 STATIC = Path("nta_agent/dashboard/static")
 PAGES = {"OverviewPage": "Tổng quan", "ArmyPage": "Quân đội", "TerritoryPanel": "Lãnh thổ",
-         "BuildOrderPanel": "Xây dựng", "ForgePanel": "Trang bị", "BrainChatPanel": "Ra lệnh",
+         "BuildOrderPanel": "Xây dựng", "ForgePanel": "Trang bị", "HeroPanel": "Tướng", "BrainChatPanel": "Ra lệnh",
          "IntelPanel": "Cố vấn", "EventsPanel": "Nhật ký", "SettingsPanel": "Cài đặt"}
 
 

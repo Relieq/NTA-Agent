@@ -7,6 +7,7 @@ const roomName=(t)=>ROOM[t] ?? String(t);
 const when=(s)=> s ? new Date(s*1000).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"}) : "?";
 // Everything that needs the player's eyes first, on top of every page.
 export default {
+ emits:["go"],
  setup(){
   const upd=ref(null), updMsg=ref(""), showLog=ref(false);
   const hid=useHidden("upd");   // "Ẩn" on the new-version banner: hidden for that version only
@@ -53,7 +54,9 @@ export default {
    if(!confirm("Tài khoản đã được nhà phát hành mở khóa rồi? Gỡ chốt xong agent vẫn dừng cho tới khi bạn bấm Bật.")) return;
    await postJSON("/api/agent/clear-ban",{}); const a=await getJSON("/api/alerts"); if(a) live.alerts=a;
   }
-  return { clearBan, live, upd, updMsg, hid, doUpdate, lobby, chosen, lobbyMsg, optLabel, applyMatch, when, waiting, al, eta, xy, crashed, offline, showLog };
+  // a hero that may fight again: the player picks the soldier, so say it until they do
+  const back=computed(()=>((live.heroes&&live.heroes.slots)||[]).filter(s=>s.back).map(s=>s.hero.name));
+  return { back, clearBan, live, upd, updMsg, hid, doUpdate, lobby, chosen, lobbyMsg, optLabel, applyMatch, when, waiting, al, eta, xy, crashed, offline, showLog };
  },
  template:`<div class="col banners">
   <div v-if="crashed" role="alert" class="banner bad"><div><strong>Agent dừng vì lỗi</strong><br>Bấm Bật để chạy lại, hoặc xem các dòng cuối của nhật ký lỗi.
@@ -80,6 +83,7 @@ export default {
    <div v-else-if="al.level==='warn' && al.approach && al.approach.approaching" role="status" class="banner warn"><div><strong>Địch áp sát thành chính</strong><br>
     {{ al.approach.near_count }} ô địch trong bán kính {{ al.approach.radius }} ô, gần nhất cách {{ al.approach.min_dist }} ô<template v-if="al.approach.nearest_xy"> tại {{ xy(al.approach.nearest_xy) }}</template>.</div></div>
   </template>
+  <div v-if="!waiting && back.length" role="status" class="banner info"><div><strong>Tướng đã hồi: {{ back.join(", ") }}</strong><br>Chọn lại người lính để hóa thân.</div><button @click="$emit('go','hero')">Chọn lính</button></div>
   <div v-if="lobby && lobby.state==='applied'" role="status" class="banner info"><div><strong>Đang chờ trận mở</strong><br>
    Đã đăng ký trận {{ lobby.room_name }}, mở lúc {{ when(lobby.opens_at) }}. Agent tự vào khi trận mở, kiểm tra lại lúc {{ when(lobby.next_check_at) }}.</div></div>
   <div v-else-if="lobby && lobby.state==='not_applied'" role="status" class="banner warn"><div><strong>Tài khoản chưa ở trận nào</strong><br>

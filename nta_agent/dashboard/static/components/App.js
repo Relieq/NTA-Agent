@@ -8,6 +8,7 @@ import CityPanel from "./CityPanel.js";
 import ForgePanel from "./ForgePanel.js";
 import SmeltPanel from "./SmeltPanel.js";
 import EquipmentPanel from "./EquipmentPanel.js";
+import HeroPanel from "./HeroPanel.js";
 import BrainChatPanel from "./BrainChatPanel.js";
 import IntelPanel from "./IntelPanel.js";
 import EventsPanel from "./EventsPanel.js";
@@ -19,7 +20,7 @@ import { num } from "../words.js";
 const { ref, onMounted } = window.Vue;
 const TABS=[
  {id:"overview", label:"Tổng quan"}, {id:"army", label:"Quân đội"}, {id:"territory", label:"Lãnh thổ"},
- {id:"build", label:"Xây dựng"}, {id:"gear", label:"Trang bị"}, {id:"chat", label:"Ra lệnh"},
+ {id:"build", label:"Xây dựng"}, {id:"gear", label:"Trang bị"}, {id:"hero", label:"Tướng"}, {id:"chat", label:"Ra lệnh"},
  {id:"advice", label:"Cố vấn"}, {id:"log", label:"Nhật ký"}, {id:"settings", label:"Cài đặt"},
 ];
 const OLD={intel:"advice", setup:"settings"};   // tab ids of the previous layout
@@ -27,7 +28,7 @@ function loadTab(){ try{ const t=localStorage.getItem("nta.tab"), id=OLD[t]||t;
  return TABS.some(x=>x.id===id) ? id : "overview"; }catch(e){ return "overview"; } }
 export default {
  components:{ AppHeader, Banners, OverviewPage, ArmyPage, TerritoryPanel,
-  BuildOrderPanel, CityPanel, ForgePanel, SmeltPanel, EquipmentPanel, BrainChatPanel, IntelPanel, EventsPanel, SettingsPanel, SetupPanel },
+  BuildOrderPanel, CityPanel, ForgePanel, SmeltPanel, EquipmentPanel, HeroPanel, BrainChatPanel, IntelPanel, EventsPanel, SettingsPanel, SetupPanel },
  setup(){
   const activeTab=ref(loadTab()), firstRun=ref(false);
   function select(id){ activeTab.value=id; try{ localStorage.setItem("nta.tab", id); }catch(e){} window.scrollTo(0,0); }
@@ -39,7 +40,7 @@ export default {
  },
  template:`<div><AppHeader :tabs="TABS" :active="activeTab" @select="select"/>
   <main class="wrap" :class="{full:activeTab==='territory'}">
-   <Banners/>
+   <Banners @go="select"/>
    <OverviewPage v-if="activeTab==='overview'" @go="select"/>
    <ArmyPage v-if="activeTab==='army'"/>
    <div v-show="activeTab==='territory'"><TerritoryPanel/></div>
@@ -48,6 +49,7 @@ export default {
    <div v-if="activeTab==='gear'" class="col big">
     <div class="row apart"><h1>Trang bị</h1><span v-if="live.state" class="lead"><b>{{ num(live.state.resources.iron) }}</b> <span class="mu">sắt</span>, <b>{{ num(live.state.resources.fixator) }}</b> <span class="mu">máy cố định</span></span></div>
     <div class="split"><ForgePanel class="wide"/><div class="col big side"><SmeltPanel/><EquipmentPanel/></div></div></div>
+   <HeroPanel v-if="activeTab==='hero'"/>
    <div v-show="activeTab==='chat'" class="col big"><h1>Ra lệnh</h1><BrainChatPanel/></div>
    <IntelPanel v-if="activeTab==='advice'" @go="select"/>
    <EventsPanel v-if="activeTab==='log'"/>

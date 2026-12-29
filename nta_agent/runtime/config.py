@@ -107,6 +107,10 @@ class RuntimeConfig:
         return self.log_dir / "equipment.json"
 
     @property
+    def heroes_path(self) -> Path:
+        return self.log_dir / "heroes.json"
+
+    @property
     def armies_path(self) -> Path:
         return self.log_dir / "armies.json"
 

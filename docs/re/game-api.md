@@ -128,7 +128,9 @@ Mô hình chi phí rương/loot: `execution/treasure_model.py`, cơ chế: [trea
 | `HD_CancelDrillPawn` / `HD_DismissPawn` / `HD_DismissArmy` | ❓ | — | Huỷ tuyển / giải tán lính / giải tán đội. |
 | `HD_ChangePawnArmy` / `HD_CheckArmyName` | ❓ | — | Chuyển đội / kiểm tên (client validate). |
 | `HD_ModifyAmryName` | ✅ | `{index, armyUid, name}` | Đổi tên đội (tên ≤ 12 ký tự, không newline — client chặn). `actions.rename_army`; chat tool đổi tên qua hàng đợi lệnh. |
-| `HD_ChangePawnAttr` / `HD_ChangePawnPortrayal` / `HD_UsePawnSkin` | ❓ | — | Đổi thuộc tính / hoạ tượng / skin pawn. |
+| `HD_ChangePawnAttr` / `HD_UsePawnSkin` | ❓ | — | Đổi thuộc tính / skin pawn. |
+| `HD_ChangePawnPortrayal` | 🔶 | `{index, armyUid, uid, portrayalId}` → `{slot: HeroSlotInfo}` | Lính hóa thân thành tướng. Lính phải đúng loại `portrayalBase.avatar_pawn`; đội không hành quân và chưa có tướng; tướng ở Tướng Điện, còn sống, chưa hóa thân. `actions.change_pawn_portrayal`. |
+| `HD_WorshipHero` | 🔶 | `{index: 0-3, id}` → `{slot, unlockPawnIds, pawnSlots}` | Đặt tướng vào Tướng Điện, không đổi lại được. Vị trí mở ở cấp 1/10/15/20. Cần chiêu mộ được loại lính của tướng, bức họa chưa tu sửa cũng được. Ô tướng đổi thì push `data_70` / `data_102.slot`. `actions.worship_hero`. |
 | `HD_PawnLving` | 🔶 | `{index, auid, puid}` | **Nâng PHỔ THÔNG** = tốn **sách exp (exp_book)**, có **hàng đợi/thời gian** (`pawnLvingQueues`), **KHÓA đội** (state LVING, không điều động). Reply: `queues`+`army`. |
 | `HD_UseUpScrollUpPawnLv` | 🔶 | `{index, armyUid, uid}` | **Nâng TRỰC TIẾP** = tốn **quyển trục (up_scroll)**, **tức thì**, KHÔNG khóa đội / không chờ. |
 | `HD_CancelPawnLving` | 🔶 | `{index, uid}` | Huỷ nâng phổ thông đang trong hàng đợi (`uid` = uid của mục hàng đợi, không phải của lính). Chỉ hoàn phí nếu chưa bắt đầu. `actions.cancel_pawn_lving`; hàng đợi giải tán dùng khi lính cần giải tán đang nâng cấp (500079). |
@@ -170,7 +172,7 @@ Nhóm lớn (~30 endpoint) — chưa cần cho agent giai đoạn này. `HD_Crea
 
 ## 14. Kinh đô cổ / prison / hero
 `HD_AncientContribute`, `HD_GetAncientInfo`, `HD_GetAncientDonateAcc`, `HD_GetAncientLogs`,
-`HD_GetPrisonHeroes`, `HD_ReleasePrisonHero`, `HD_WorshipHero` — ❓ Shape TODO.
+`HD_GetPrisonHeroes`, `HD_ReleasePrisonHero` — ❓ Shape TODO.
 
 ## 15. Chat / mail
 `HD_SendChat`, `HD_GetChats`, `HD_AddPChat`, `HD_RemovePChat`, `HD_AreaSendChat`, `HD_SendMail` — ❓.
