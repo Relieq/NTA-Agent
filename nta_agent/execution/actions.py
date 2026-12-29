@@ -376,7 +376,9 @@ class Actions:
         """Apply a claim reply: credit ``rewards`` and refresh player task lists.
 
         ``list_updates`` maps a reply key (e.g. ``"tasks"``) to the player key it
-        replaces (e.g. ``"guideTasks"``).
+        replaces (e.g. ``"guideTasks"``). An empty list is not sent at all (protobuf), so a
+        missing key = no task left: the LAST guide task stayed listed after its reward was
+        claimed (2026-12-29).
         """
         rewards = reply.get("rewards", {})
         if isinstance(rewards, dict):
@@ -384,8 +386,7 @@ class Actions:
             apply_update_output(self._state, rewards)
         player = (self._state.raw or {}).setdefault("player", {})
         for reply_key, player_key in list_updates.items():
-            if isinstance(reply.get(reply_key), list):
-                player[player_key] = reply[reply_key]
+            player[player_key] = list(reply.get(reply_key) or [])
         return rewards
 
     def claim_task(self, task_id: int) -> dict:

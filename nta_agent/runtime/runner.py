@@ -463,6 +463,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
 
     _builder = next((r for r in _rules if getattr(r, "name", "") == "build_order"), None)
     _occupy_rule = next((r for r in _rules if getattr(r, "name", "") == "occupy_cell"), None)
+    _task_rule = next((r for r in _rules if getattr(r, "name", "") == "claim_tasks"), None)
 
     def _dig_group_uids():   # the farm group IS the dig group while a confirmed dig is on
         try:                 # ...and while it gathers for a group strike (an automatic dig):
@@ -635,6 +636,7 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         state.updated_at = max(state.updated_at, float(getattr(session, "last_activity", 0) or 0))
         write_snapshot(state, cfg.snapshot_path, {
             "storage": getattr(_builder, "storage_status", None),
+            "tasks": _task_rule.view(state) if _task_rule else [],
             "chest_saving": getattr(_occupy_rule, "chest_saving", None)})
 
     def _write_progress(since):   # in the middle of a long choice

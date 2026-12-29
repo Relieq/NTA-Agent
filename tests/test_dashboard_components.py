@@ -77,7 +77,7 @@ def test_banners_cover_every_situation():
 def test_overview_answers_what_is_going_on():
     o = _c("OverviewPage")
     _has(o, "doing(", "granary_cap", "warehouse_cap", "production", "build_queue", "/api/free-rewards",
-         "/api/events", "today_tasks", "Cần để ý")
+         "/api/events", "S.value.tasks", "Cần để ý")
 
 
 def test_decisions_and_equipment():
