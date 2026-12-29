@@ -46,6 +46,14 @@ td{border-top:1px solid var(--border);padding:10px 12px 10px 0;vertical-align:mi
 .sb{overflow-x:auto;scrollbar-width:thin}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(480px,100%),1fr));gap:24px;align-items:start}
 .split{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.talkrow{display:flex;gap:8px;justify-content:space-between;align-items:center;width:100%;text-align:left;border-color:transparent;padding:6px 10px;height:auto}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.talk{height:52vh;min-height:220px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:min(560px,92%);align-self:flex-start;background:var(--bg);border-radius:10px;padding:8px 14px;overflow-wrap:anywhere}
+.msg.mine{align-self:flex-end;background:var(--soft)}
+.quote{border-left:3px solid var(--border);padding-left:10px;font-size:14px}
+.link{border:0;background:none;min-height:0;padding:4px;font-size:14px;color:var(--accent)}
+textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:8px 14px;resize:vertical}
 .heroes{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:16px;margin-top:12px;align-items:start}
 .wide{flex:999 1 560px;min-width:0}.side{flex:1 1 380px;min-width:0}
 .tag{font-size:13px;padding:2px 8px;border-radius:6px;background:var(--soft)}

@@ -92,6 +92,11 @@ máu và công, kỹ năng, thao lược. Bạn làm được hai việc mà kh�
 
 Tướng tử trận thì trang hiện giờ hồi, và báo khi hóa thân lại được. Agent không tự chọn tướng hay lính thay bạn.
 
+### 💬 Trò chuyện
+Trang **Trò chuyện** có chat liên minh (cả kênh con), bạn bè và PM ngay trên dashboard, kèm số tin chưa đọc. Trả lời
+một tin hoặc mở PM mới bằng tên hay UID. Chỉ gửi đúng tin bạn gõ và bấm gửi: agent và bộ não không đọc hay gửi thay.
+Giới hạn của game vẫn giữ: 120 ký tự (chữ có dấu tính 2), gửi dồn dập thì phải nghỉ 30 giây. Không có chat thế giới.
+
 ### 🗺 Lãnh thổ và Cứ Điểm
 <img src="docs/images/territory.png" alt="Bản đồ lãnh thổ" width="760">
 

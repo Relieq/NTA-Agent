@@ -175,7 +175,16 @@ Nhóm lớn (~30 endpoint) — chưa cần cho agent giai đoạn này. `HD_Crea
 `HD_GetPrisonHeroes`, `HD_ReleasePrisonHero` — ❓ Shape TODO.
 
 ## 15. Chat / mail
-`HD_SendChat`, `HD_GetChats`, `HD_AddPChat`, `HD_RemovePChat`, `HD_AreaSendChat`, `HD_SendMail` — ❓.
+`HD_AreaSendChat`, `HD_RemovePChat`, `HD_SendMail` — ❓.
+
+Chat người chơi (🔶, `runtime/talk_service.py`; chỉ gửi tin người chơi tự gõ):
+- `HD_GetChats` `{}` → `{list: ChatInfo[], canCloseTimeMap}`. Tin mới: push `game/OnChat {data}`.
+- `HD_SendChat` `{uid, channel, content, emoji, portrayalId, equipUid, battleInfo, replyUid}` → `{bannedSurplusTime}`.
+  Kênh: `0`/`5_x` thế giới, `1_<liên minh>`, `4_<liên minh>_<kênh con>`, `2_<uid>_<uid>_<người mở>` (hai uid xếp theo chuỗi).
+- `HD_AddPChat` `{name hoặc uid}` → `{uid}`. Client chặn tài khoản khách; dưới 150 ô thì mỗi 50 ô mở được 1 PM.
+- `lobby/HD_GetFriendChats` `{uid, start, count}`, `lobby/HD_FriendChat` `{uid, friendUid, content, replyUid}`,
+  `lobby/HD_FriendChatRead` `{uid}`; push `lobby/OnFriendChat {chatInfo, uid}`.
+- Giới hạn của client: 120 đơn vị độ dài (chữ có dấu tính 2), 4 lần xuống dòng; gửi cách nhau dưới 6 giây quá 3 lần thì nghỉ 30 giây.
 
 ## 16. Anti-cheat (captcha)
 | Endpoint | Trạng thái | Request | Ghi chú |
