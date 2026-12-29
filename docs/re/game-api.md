@@ -42,7 +42,7 @@ Response: envelope `S2C_RESULT{data,error}`; `error` rỗng = OK, ngược lại
 | `HD_GetSelectArmys` | ✅ | `{index, type}` | Đạo quân có thể điều từ `index`. `actions.get_select_armys`. |
 | `HD_GetPlayerArmys` | ✅ | `{}` | Mọi đạo quân + pawns. `actions.get_player_armys`. **Verify live 2026-09-17:** army `{uid,name,index,state,marchSpeed,pawns}`; pawn `{uid,id,lv,attackSpeed,equip, hp}` với **`hp` = map `{0:cur, 1:max}`** (không phải list/curHp). Đội đứng ở thành → `index`=mainCityIndex. |
 | `HD_GetTondenDist` | ❓ | — | Cự ly/thông tin đồn điền (Tonden). |
-| `HD_GetAvoidWarDist` / `HD_GetBattleDist` | ❓ | — | Cự ly né chiến / cự ly đánh. |
+| `HD_GetAvoidWarDist` / `HD_GetBattleDist` | ❓ | — | Ô đang được bảo hộ → số ms còn lại (`avoidWarAreas`, `avoidWarAreas2`) / ô đang có trận. |
 | `HD_MapMarkPoint` / `HD_RemoveMapMark` | ❓ | — | Đánh dấu điểm trên map. |
 | `HD_GetFallMainCityIndexs` | ❓ | — | Vị trí thành chính có thể hạ. |
 | `HD_GetWorldEvent` / `HD_GetWorldRandomInfo` / `HD_GetTransits` | ❓ | — | Sự kiện thế giới / info ngẫu nhiên / trung chuyển. |

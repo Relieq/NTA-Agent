@@ -275,6 +275,12 @@ class Actions:
             player["todayReplacementCount"] = int(reply["todayReplacementCount"] or 0)
         return reply
 
+    def get_protected_areas(self) -> dict[int, int]:
+        """GAME_HD_GetAvoidWarDist -> area cell -> ms its protection still lasts."""
+        reply = self.session.request("game/HD_GetAvoidWarDist", {})
+        return {int(i): int(ms or 0) for key in ("avoidWarAreas", "avoidWarAreas2")
+                for i, ms in (reply.get(key) or {}).items()}
+
     def get_market_offers(self) -> list[dict]:
         """GAME_HD_GetTradingRess -> TradingRessInfo list."""
         return self.session.request("game/HD_GetTradingRess", {}).get("tradingRess") or []

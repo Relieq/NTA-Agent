@@ -57,6 +57,7 @@ export function whyCell(v, land, max) {
  if (!v) return "Chưa có dự đoán trong 6 giờ qua: không có đội rảnh, hoặc agent đã tìm được ô tốt hơn trước khi xét tới ô này.";
  const at = " (dự đoán lúc " + clock(v.at) + ")", group = v.group_until ? " Cả nhóm cùng đánh cũng chưa sạch, sẽ xét lại lúc " + clock(v.group_until) + ", hoặc sớm hơn nếu có thêm đội rảnh." : "";
  if (v.why === "avoid") return "Ô có loại quái bạn đang chặn (mã " + v.monster + ")" + at + ".";
+ if (v.why === "protected") return "Ô gần thành của người chơi còn được bảo hộ, chưa đánh được. Agent sẽ xét lại sau " + clock(v.until) + " ngày " + new Date((v.until || 0) * 1000).toLocaleDateString("vi-VN", { day: "numeric", month: "numeric" }) + ".";
  if (v.why === "taken") return "Đội của bạn đang tới hoặc đang đánh ô này" + " (lúc " + clock(v.at) + ").";
  if (v.why === "rich_first") return "Ô cấp thấp, đang chờ: thể lực để dành cho các ô giàu đánh được (lúc " + clock(v.at) + ").";
  if (v.why === "save") return "Ô giàu, đang để dành tới khi thể lực hồi: đánh lúc hết thể lực thì không được rương (lúc " + clock(v.at) + ").";
@@ -90,6 +91,7 @@ const EVENTS = {
  full_group_wait: (d) => [FIGHT, "Ô cấp " + d.lv + " " + xy(d.xy) + " cần đủ nhóm mới đánh sạch: chờ " + names(d.armies) + ", tạm không nâng cấp thêm lính, tối đa " + d.minutes + " phút"],
  full_group_wait_end: (d) => [FIGHT, "Thôi chờ đủ nhóm cho ô " + xy(d.xy) + ": " + (d.why || "")],
  group_strike_scan: (d) => [FIGHT, "Chưa có ô giàu nào để hội quân, đã xét " + d.cands + " ô"],
+ occupy_protected: (d) => [FIGHT, "Ô " + xy(d.target_xy) + " còn được bảo hộ nên chưa đánh được, bỏ qua ô này 30 phút"],
  occupy_refused: (d) => [FIGHT, "Máy chủ từ chối chiếm ô " + xy(d.target_xy) + ": " + (REFUSE[d.ecode] || "mã " + d.ecode)],
  cell_changed: (d) => [FIGHT, "Quái ở ô " + xy(d.xy) + " đã khác trước, agent chọn lại"],
  battle_loss: (d) => [WARN, "Mất " + d.self_dead + " lính tại ô " + cell(d.cell) + (d.aoe ? ", quái có chiêu diện rộng" : "")],
