@@ -112,6 +112,7 @@ const EVENTS = {
  forge_recast: (d) => [MAKE, "Rèn lại một món, tốn " + (d.free ? "0" : d.iron) + " sắt" + (d.fixator ? " và " + d.fixator + " máy cố định" : "")],
  storage_relief: (d) => [MAKE, "Nâng " + (d.build_id === 2002 ? "Kho Lương" : "Kho") + " lên cấp " + d.level + (d.need ? " vì lính cần " + num(d.need) + " lương một lượt, nhiều hơn sức chứa" : " vì kho và túi rương đều đầy, vài giờ tới sẽ mất khoảng " + num(d.lost) + " " + resName(d.resource))],
  poor_wait: (d) => [REST, "Tạm ngưng đánh " + d.cells + " ô cấp 1–2: còn " + d.stamina + " thể lực, để cho các ô giàu cần " + d.need],
+ stamina: (d) => [REST, d.why === "refill" ? "Thể lực đã hồi, giờ có " + d.now : d.why === "spent" ? "Chiếm ô tốn " + (d.was - d.now) + " thể lực, còn " + d.now : "Thể lực hiện có: " + d.now],
  rich_kept: (d) => [REST, "Để dành " + d.cells + " ô giàu tài nguyên tới khi thể lực hồi, vì đánh lúc này không được rương"],
  chests_held: (d) => [REST, "Giữ lại " + d.count + " rương chưa nhận để kho không bị đầy, nhận khi kho có chỗ hoặc khi túi lính sắp đầy"],
  forge: () => [MAKE, "Bắt đầu chế một món trang bị"],

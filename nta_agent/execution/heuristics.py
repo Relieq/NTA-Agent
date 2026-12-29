@@ -17,6 +17,7 @@ from nta_agent.execution.actions import Actions
 from nta_agent.execution.captcha import ANTI_CHEAT_ECODE, CaptchaRequired
 from nta_agent.fileswap import swap_in
 from nta_agent.state.schema import GameState
+from nta_agent.state.stamina import Spending
 
 
 class Rule(Protocol):
@@ -721,6 +722,7 @@ class OccupyCell:
     _land_ref: int = 0
     _cells: object = None      # CellMemory: what the server said about the frontier cells
     _protection: object = None   # Protection: land we may not attack yet
+    _spending: Spending = field(default_factory=Spending)   # stamina of the cells we take
     _sim_fail: str = ""        # last reason the engine sim was skipped (diagnostic)
     chest_saving: object = None  # rich cells left for the next stamina refill (dashboard)
     poor_hold_path: object = None  # file: how long the poor cells have waited today
@@ -835,17 +837,21 @@ class OccupyCell:
         except Exception:
             pass
 
+    def _stamina_needs(self, cands) -> dict[int, int]:
+        """Stamina each of these cells costs when it falls."""
+        from nta_agent.execution.treasure_model import need_stamina
+        cfg = self._config()
+        return {} if cfg is None else {
+            int(c.index): need_stamina(cfg, c.land_id, self._city_dist(c.index))
+            for c in cands if c.land_id}
+
     def _stamina_left(self, state, coming) -> int:
         """Stamina on hand, less what the cells our armies are already on their way to will
         cost when they fall. A free match never runs out."""
         if state.unlimited_stamina:
             return 10 ** 6
-        have, cfg = int(getattr(state.resources, "stamina", 0) or 0), self._config()
-        if cfg is None:
-            return have
-        from nta_agent.execution.treasure_model import need_stamina
-        return max(0, have - sum(need_stamina(cfg, c.land_id, self._city_dist(c.index))
-                                 for c in coming if c.land_id))
+        have = int(getattr(state.resources, "stamina", 0) or 0)
+        return max(0, have - sum(self._stamina_needs(coming).values()))
 
     def _city_dist(self, idx: int) -> int:
         """Distance from the main city's 2x2 block (engine getToMapCellDis)."""
@@ -1804,12 +1810,13 @@ class OccupyCell:
         # Primary: follow the OWNED FRONTIER from map chunks (grows with territory,
         # no fixed radius). Fall back to a fixed-radius probe around the city + idle
         # armies only if the chunk scan fails or yields no frontier.
-        cands = []
+        cands, owned_now = [], None
         try:
             from nta_agent.execution.alliance import ally_uids
             from nta_agent.execution.territory import scan_map
             scanned = scan_map(actions, state.main_city_index, state.user.uid,
                                allies=ally_uids(actions, state))
+            owned_now = set(scanned.get("owned") or ()) or None
             frontier = set(scanned.get("frontier") or ())
             # cells touching an ally's land are attackable too (surrounded by allies the
             # owned frontier is empty). Each cell costs a request: take the nearest few.
@@ -1877,6 +1884,7 @@ class OccupyCell:
             cands = keep
         self._cooldown = self.discover_every  # throttle regardless of outcome
         self._main = int(state.main_city_index or 0)
+        self._spending.look(state, owned_now, taken, self._stamina_needs(coming))
         self._stamina = self._stamina_left(state, coming)
         predictor = self._pred()      # stats: fallback verdict
         sim = self._sim_pred()        # engine: authoritative win verdict when available

@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from nta_agent.state import stamina
 from nta_agent.state.schema import (
     Area,
     Building,
@@ -338,6 +339,9 @@ def apply_player_update(state: GameState, item: dict[str, Any]) -> None:
         block = item.get(key)
         if isinstance(block, dict):
             apply_update_output(state, block)
+            flags = block.get("flags") or []
+            if "stamina" in block and (not flags or _OUTPUT_FLAG["stamina"] in flags):
+                stamina.pushed(state, time.time())
     kind = item.get("type")
     if kind in (20, 33, 52) and isinstance(state.raw, dict):
         player = state.raw.setdefault("player", {})
