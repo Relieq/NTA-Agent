@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from nta_agent.execution.injury import NEW_ARMY_NAME
+from nta_agent.fileswap import swap_in
 
 ARMY_CAP = 9
 
@@ -79,7 +80,7 @@ class OriginBook:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self._d, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.path)
+        swap_in(tmp, self.path)
 
     def origins_of(self, pawn_uids) -> set[str]:
         return {o for o in (self.origin(u) for u in pawn_uids) if o}

@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from nta_agent.execution.predictors.sim_input import _BATTLE_POLICY_TYPES, _policy_rows
+from nta_agent.fileswap import swap_in
 
 # 1043 / 1047 only change damage to buildings: no part in taking a cell from monsters
 _BUILDING_TYPES = frozenset({54, 57})
@@ -74,7 +75,7 @@ class PolicyHold:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.holds), encoding="utf-8")
-        tmp.replace(self.path)
+        swap_in(tmp, self.path)
 
     def drop(self, lv) -> None:
         if self.holds.pop(str(int(lv)), None) is not None:

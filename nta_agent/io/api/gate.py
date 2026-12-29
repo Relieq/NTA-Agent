@@ -25,6 +25,8 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from nta_agent.fileswap import swap_in
+
 INFO_URL = "https://{host}:8080/getServerInfo"
 ROOM_CLOSED = "ecode.500004"
 BANNED = "ecode.500222"
@@ -182,7 +184,7 @@ def write_ban(path, info: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(p)
+    swap_in(tmp, p)
 
 
 def ban_info(ban_type, surplus_ms=None, now: float | None = None) -> dict:

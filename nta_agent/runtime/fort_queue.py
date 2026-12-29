@@ -7,8 +7,9 @@ it on success. Shared JSON file, atomic writes — same pattern as commands/cont
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
+
+from nta_agent.fileswap import swap_in
 
 
 def load(path) -> list[int]:
@@ -24,7 +25,7 @@ def _save(path, items: list[int]) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(json.dumps(items), encoding="utf-8")
-    os.replace(tmp, p)
+    swap_in(tmp, p)
 
 
 def add(path, index: int) -> None:

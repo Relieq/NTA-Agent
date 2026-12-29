@@ -5,10 +5,11 @@ from __future__ import annotations
 import copy
 import io
 import json
-import os
 import time
 import zipfile
 from pathlib import Path
+
+from nta_agent.fileswap import swap_in
 
 MAX_BYTES = 2_000_000
 FILES = {"profile.json": dict, "forge_targets.json": dict, "held_builds.json": list,
@@ -113,7 +114,7 @@ def import_(cfg, raw: bytes, *, others=(), force: bool = False) -> list[str]:
         tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
         staged.append((tmp, run / name))
     for tmp, dst in staged:
-        os.replace(tmp, dst)
+        swap_in(tmp, dst)
     (run / "brain_retired").unlink(missing_ok=True)    # the bundle may carry its settings back
     return [dst.name for _, dst in staged]
 

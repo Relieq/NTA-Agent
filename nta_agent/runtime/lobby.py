@@ -17,6 +17,8 @@ import json
 import time
 from pathlib import Path
 
+from nta_agent.fileswap import swap_in
+
 ROOM_NAMES = {0: "Tự do", 1: "Tân thủ", 2: "Xếp hạng"}
 NONE, IN_MATCH, IN_GAME, CLOSE, NOT_OPEN = 0, 1, 2, 3, 4
 MIN_WAIT_S = 60       # opened but no server yet: try again soon
@@ -76,7 +78,7 @@ def _write(path: Path, data: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(p)
+    swap_in(tmp, p)
 
 
 def _apply_request(cfg, session, status: dict, done_seq, clock) -> tuple[object, dict | None]:

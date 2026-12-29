@@ -7,12 +7,12 @@ one that waited too long is dropped instead of being carried out late.
 from __future__ import annotations
 
 import json
-import os
 import time
 from collections import deque
 from pathlib import Path
 from typing import ClassVar
 
+from nta_agent.fileswap import swap_in
 from nta_agent.runtime.commands import mark_done, read_pending
 
 STALE_S = 120
@@ -89,5 +89,5 @@ class Errands:
         self._view_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._view_path.with_suffix(".json.tmp")
         tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, self._view_path)
+        swap_in(tmp, self._view_path)
         self._written = text

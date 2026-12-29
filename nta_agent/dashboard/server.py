@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 from nta_agent.dashboard.data import read_json_array, read_state, tail_events
 from nta_agent.dashboard.names import build_label, load_build_names
 from nta_agent.dashboard.page import INDEX_HTML
+from nta_agent.fileswap import swap_in
 from nta_agent.runtime import city_queue
 from nta_agent.runtime.commands import append_command
 from nta_agent.runtime.config import RuntimeConfig
@@ -881,7 +882,7 @@ def dig_command(cfg, op: str, body: dict) -> dict:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(req), encoding="utf-8")
-    os.replace(tmp, p)
+    swap_in(tmp, p)
     return {"ok": True, **read_dig(cfg)}
 
 

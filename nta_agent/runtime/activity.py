@@ -7,9 +7,10 @@ Everything here is already known to the running agent; this module only gathers 
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
+
+from nta_agent.fileswap import swap_in
 
 VERDICT_TTL_S = 6 * 3600   # an older forecast says nothing about today's armies
 RALLY_NEAR = 2      # an idle member this close to the rally cell has arrived
@@ -157,11 +158,4 @@ def write_activity(path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    for attempt in range(5):     # Windows: the dashboard may have it open for reading
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if attempt == 4:
-                raise
-            time.sleep(0.05 * (attempt + 1))
+    swap_in(tmp, path)

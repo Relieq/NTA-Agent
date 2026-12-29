@@ -17,6 +17,7 @@ import sys
 import time
 
 from nta_agent.execution.alerts import capture_info, hostile_marches
+from nta_agent.fileswap import swap_in
 
 
 class AlertService:
@@ -74,6 +75,6 @@ class AlertService:
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_suffix(p.suffix + ".tmp")
             tmp.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(p)
+            swap_in(tmp, p)
         except Exception as e:  # observability must not kill the loop
             sys.stderr.write(f"[alerts] tick failed: {e}\n")

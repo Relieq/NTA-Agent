@@ -8,6 +8,7 @@ from nta_agent.brain.guard import sanitize_edits, sanitize_lessons
 from nta_agent.brain.llm import BrainUnavailable
 from nta_agent.brain.policies import BrainPolicy
 from nta_agent.execution.profile import apply_edits, save_profile
+from nta_agent.fileswap import swap_in
 
 _EXPANSION_LABEL = {"none": "không theo kiểu nào (ưu tiên rương)",
                     "octopus": "bạch tuộc", "hybrid": "kết hợp"}
@@ -186,12 +187,11 @@ class BrainService:
     def _write_advice(self, advice) -> None:
         try:  # best-effort: never let advice I/O break the brain tick
             import json
-            import os
             path = self.cfg.brain_advice_path
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(path.suffix + ".tmp")
             tmp.write_text(json.dumps(advice, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, path)
+            swap_in(tmp, path)
         except Exception as e:
             sys.stderr.write(f"[brain] advice write failed: {e}\n")
 

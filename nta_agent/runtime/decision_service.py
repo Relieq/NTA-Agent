@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 import time
@@ -13,6 +12,7 @@ from nta_agent.execution import heroes
 from nta_agent.execution.armies import army_view
 from nta_agent.execution.decisions import pending_decisions
 from nta_agent.execution.equipment import pawn_equipment
+from nta_agent.fileswap import swap_in
 from nta_agent.runtime import city_queue
 from nta_agent.runtime.commands import mark_done, read_pending
 
@@ -108,7 +108,7 @@ class DecisionService:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
+        swap_in(tmp, path)
 
     def _write_equipment(self, state) -> None:
         data = pawn_equipment(state, self.config)
@@ -116,7 +116,7 @@ class DecisionService:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
+        swap_in(tmp, path)
 
     def _write_heroes(self, state) -> None:
         path = Path(getattr(self.cfg, "heroes_path", None)
@@ -130,7 +130,7 @@ class DecisionService:
         if view != old:
             tmp = path.with_suffix(path.suffix + ".tmp")
             tmp.write_text(json.dumps(view, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, path)
+            swap_in(tmp, path)
         for kind, d in news:          # after the write: a failed write announces it next tick
             self._on_event(kind, d)
 
@@ -171,7 +171,7 @@ class DecisionService:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
+        swap_in(tmp, path)
 
     def _execute(self, cmd: dict) -> None:
         action = cmd.get("action")

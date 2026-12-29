@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import json
-import os
-import time
 from dataclasses import asdict
 from pathlib import Path
 
+from nta_agent.fileswap import swap_in
 from nta_agent.state.schema import GameState
 
 
@@ -63,14 +62,5 @@ def write_snapshot(state: GameState, path: Path, extra: dict | None = None) -> d
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-    # Windows refuses to replace a file another process (the dashboard) has open for
-    # reading (WinError 5 / PermissionError): retry briefly instead of losing the tick.
-    for attempt in range(5):
-        try:
-            os.replace(tmp, path)
-            break
-        except PermissionError:
-            if attempt == 4:
-                raise
-            time.sleep(0.05 * (attempt + 1))
+    swap_in(tmp, path)
     return d

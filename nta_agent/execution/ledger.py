@@ -9,10 +9,11 @@ id that ``has()`` confirms is real (see ``brain/lessons.py``, ``brain/guard.py``
 from __future__ import annotations
 
 import json
-import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+from nta_agent.fileswap import swap_in
 
 
 @dataclass
@@ -57,7 +58,7 @@ class FailureLedger:
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
             tmp.write_text(json.dumps([e.to_dict() for e in self._events],
                                       ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self.path)
+            swap_in(tmp, self.path)
         except OSError:
             pass  # never break the loop over ledger I/O
 

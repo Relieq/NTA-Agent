@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from nta_agent import paths
+from nta_agent.fileswap import swap_in
 
 KEYS = {  # setting -> env var that overrides it
     "openai_api_key": "OPENAI_API_KEY",
@@ -129,7 +130,7 @@ def set_values(values: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(p)
+    swap_in(tmp, p)
 
 
 def mask(v: str) -> str:

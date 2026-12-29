@@ -7,9 +7,10 @@ dashboard read the file. A failed fetch keeps the last good file.
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
+
+from nta_agent.fileswap import swap_in
 
 
 def load(path) -> dict[int, list[int]]:
@@ -50,5 +51,5 @@ def refresh(actions, path, *, now: float | None = None, every_s: float = 0.0) ->
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(json.dumps(data), encoding="utf-8")
-    os.replace(tmp, p)
+    swap_in(tmp, p)
     return True
