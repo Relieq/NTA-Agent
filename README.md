@@ -97,6 +97,12 @@ Trang **Trò chuyện** có chat liên minh (cả kênh con), bạn bè và PM n
 một tin hoặc mở PM mới bằng tên hay UID. Chỉ gửi đúng tin bạn gõ và bấm gửi: agent và bộ não không đọc hay gửi thay.
 Giới hạn của game vẫn giữ: 120 ký tự (chữ có dấu tính 2), gửi dồn dập thì phải nghỉ 30 giây. Không có chat thế giới.
 
+### ✉️ Hộp thư và 🏪 Chợ
+**Hộp thư:** đọc thư, nhận quà, xóa thư. Kho không đủ chỗ thì báo trước sẽ mất bao nhiêu. Riêng quà chọn tướng phải
+nhận trong game. **Chợ:** mua, đăng bán, gỡ hàng, đổi với hệ thống, tặng tài nguyên. Agent không bao giờ tự giao dịch:
+việc nào cũng do bạn bấm và xác nhận; khi tặng, trang hiện đúng tên và UID người nhận trước. Cần có Chợ Tự Do hoặc Chợ
+Liên Minh; khu xếp hạng không có chợ.
+
 ### 🗺 Lãnh thổ và Cứ Điểm
 <img src="docs/images/territory.png" alt="Bản đồ lãnh thổ" width="760">
 

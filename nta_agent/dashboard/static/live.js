@@ -4,12 +4,13 @@ import { byName, nameArmies } from "./words.js";
 const { reactive } = window.Vue;
 export const MW = 600;
 export const live = reactive({ now: Date.now() / 1000, status: { engine: "STOPPED" }, state: null, armies: [],
- act: null, forts: null, land: null, alerts: null, health: null, lobby: null, intel: null, profile: null, heroes: null, talk: null });
+ act: null, forts: null, land: null, alerts: null, health: null, lobby: null, intel: null, profile: null, heroes: null, talk: null, mail: null, market: null });
 
 async function put(key, url, pick) { const v = await getJSON(url); if (v) live[key] = pick ? pick(v) : v; }
 export const refresh = {
  profile: () => put("profile", "/api/profile"), forts: () => put("forts", "/api/forts"),
  talk: () => put("talk", "/api/talk"), heroes: () => put("heroes", "/api/heroes"),
+ mail: () => put("mail", "/api/mail"), market: () => put("market", "/api/market"),
  status: () => put("status", "/api/agent/status"),
 };
 // Each source waits for its own last answer before asking again: a slow reply never piles up.
@@ -22,7 +23,7 @@ export function start() {
  every(2000, () => Promise.all([
   put("state", "/api/state", (v) => (v.ok ? v : live.state)), put("act", "/api/activity"),
   put("armies", "/api/armies", (v) => { const a = byName(Array.isArray(v) ? v : v.armies || []); nameArmies(a); return a; }),
-  put("alerts", "/api/alerts"), put("health", "/api/health"), refresh.talk(), put("lobby", "/api/lobby")]));
+  put("alerts", "/api/alerts"), put("health", "/api/health"), refresh.talk(), refresh.mail(), refresh.market(), put("lobby", "/api/lobby")]));
  every(4000, () => Promise.all([refresh.forts(), refresh.heroes(), put("intel", "/api/intel")]));
  every(20000, refresh.profile);
  every(60000, () => put("land", "/api/land"));

@@ -1057,6 +1057,44 @@ def talk_order(cfg, what: str, body: dict, running: bool) -> dict:
     return {"ok": True, "id": append_command(cfg.talk_commands_path, cmd)}
 
 
+def read_errand(cfg, what: str) -> dict:
+    """The mailbox or the market as the agent last wrote it."""
+    try:
+        view = json.loads(Path(getattr(cfg, f"{what}_path")).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"results": []}
+    if what == "mail":
+        view["unread"] = sum(1 for m in view["mails"] if m["state"] != 2)
+    return view
+
+
+def errand_order(cfg, what: str, action: str, body: dict, running: bool) -> dict:
+    """Queue what the player confirmed; the agent checks it again before sending."""
+    fields = ERRANDS[what].get(action)
+    if fields is None:
+        raise ValueError(action)
+    if not running:
+        return {"ok": False, "error": "Agent chưa chạy nên không làm được"}
+    cmd = {"action": action, **{k: conv(body[k]) for k, conv in fields.items()}}
+    return {"ok": True, "id": append_command(getattr(cfg, f"{what}_commands_path"), cmd)}
+
+
+def _uids(v) -> list[str]:
+    if not isinstance(v, list):
+        raise TypeError("uids")
+    return [str(u) for u in v]
+
+
+ERRANDS = {
+    "mail": {"refresh": {}, "read": {"uid": str}, "claim": {"uid": str}, "delete": {"uid": str},
+             "delete_read": {"uids": _uids}},
+    "market": {"refresh": {}, "cancel": {"uid": str}, "buy": {"uid": str}, "find": {"name": str},
+               "sell": {"sell": int, "count": int, "buy": int, "price": int, "only_alliance": bool},
+               "exchange": {"sell": int, "count": int, "buy": int, "get": int},
+               "give": {"to": str, "res": int, "count": int}},
+}
+
+
 def _read_pending_forts(cfg) -> list:
     """Fort cells queued to build (waiting on resources), as [{index, x, y}]."""
     from nta_agent.runtime import fort_queue
@@ -1578,6 +1616,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, read_build_rejections(cfg))
         elif parsed.path == "/api/decisions":
             self._json(200, read_json_array(cfg.decisions_path))
+        elif parsed.path in ("/api/mail", "/api/market"):
+            self._json(200, read_errand(cfg, parsed.path[5:]))
         elif parsed.path == "/api/talk":
             self._json(200, read_talk(cfg))
         elif parsed.path == "/api/heroes":
@@ -1820,6 +1860,18 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError, TypeError):
                     pass
             r = dig_command(cfg, op, body)
+            self._json(200 if r["ok"] else 400, r)
+            return
+        if parsed.path.startswith(("/api/mail/", "/api/market/")):
+            body = self._body()
+            if body is None:
+                return
+            running = self.server.supervisor.status().get("engine") in ("RUNNING", "PAUSED")
+            what, action = parsed.path[5:].split("/", 1)
+            try:
+                r = errand_order(cfg, what, action, body, running)
+            except (ValueError, TypeError, KeyError):
+                r = {"ok": False, "error": "yêu cầu không hợp lệ"}
             self._json(200 if r["ok"] else 400, r)
             return
         if parsed.path in ("/api/talk/read", "/api/talk/send", "/api/talk/add"):

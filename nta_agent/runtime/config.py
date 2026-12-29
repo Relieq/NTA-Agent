@@ -123,6 +123,30 @@ class RuntimeConfig:
         return self.log_dir / "talk_read.json"        # channel -> when the player last looked
 
     @property
+    def mail_path(self) -> Path:
+        return self.log_dir / "mail.json"               # agent -> dashboard: the game's mailbox
+
+    @property
+    def mail_commands_path(self) -> Path:
+        return self.log_dir / "mail_commands.jsonl"
+
+    @property
+    def mail_done_path(self) -> Path:
+        return self.log_dir / "mail_commands.done"
+
+    @property
+    def market_path(self) -> Path:
+        return self.log_dir / "market.json"           # agent -> dashboard: the game's market
+
+    @property
+    def market_commands_path(self) -> Path:
+        return self.log_dir / "market_commands.jsonl"
+
+    @property
+    def market_done_path(self) -> Path:
+        return self.log_dir / "market_commands.done"
+
+    @property
     def heroes_path(self) -> Path:
         return self.log_dir / "heroes.json"
 

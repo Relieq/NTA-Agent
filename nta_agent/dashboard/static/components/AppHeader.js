@@ -56,5 +56,5 @@ export default {
     <button class="no" :disabled="busy" @click="app('quit')">Thoát hẳn</button></div></div>
   <nav aria-label="Các mục" class="wrap sb" :class="{full:active==='territory'}"><div class="tabs" style="margin-left:-12px">
    <button v-for="t in tabs" :key="t.id" class="tab" :class="{on:t.id===active}" :aria-current="t.id===active?'page':null"
-    @click="$emit('select',t.id)">{{ t.label }}<span v-if="t.id==='talk'&&live.talk&&live.talk.unread" class="tag" style="margin-left:6px" :aria-label="live.talk.unread+' tin chưa đọc'">{{ live.talk.unread }}</span></button></div></nav></header>`
+    @click="$emit('select',t.id)">{{ t.label }}<span v-if="(t.id==='talk'||t.id==='mail')&&live[t.id]&&live[t.id].unread" class="tag" style="margin-left:6px" :aria-label="live[t.id].unread+(t.id==='mail'?' thư chưa xong':' tin chưa đọc')">{{ live[t.id].unread }}</span></button></div></nav></header>`
 };
