@@ -70,3 +70,15 @@ as the data allows now.
 - Task 6 treasure open/claim: `Actions.open_army_treasure(index, auid)` +
   `claim_army_treasure(index, auid)` → routes `game/HD_OpenArmyTreasure` /
   `game/HD_ClaimArmyTreasure`.
+
+## 5. Full storage: hold the claim (2026-12-29)
+
+- Opening only reveals the rewards; they enter storage on CLAIM, and the part above the cap
+  is lost (client `checkRewardFull`: cereal vs granary cap, timber/stone vs warehouse cap;
+  iron/books/scrolls/fixators have no cap).
+- `HD_ClaimTreasure{auid, puid, uid}` claims ONE chest (chests of one army can be split).
+- A soldier carries `pawnBase.bag_cap` chests (0-3); chests that find no place are lost, and
+  a dead or dismissed soldier takes its chests along.
+- So `execution/chest_hold.py`: open all, claim a chest while at most 25% of its basic
+  resources would be lost, keep the rest; an army with under 1/3 of its bag places free
+  claims its least wasteful chests; a dismissal claims that soldier's chests first.

@@ -2151,15 +2151,22 @@ def _main_pawn_type(army: dict) -> int | None:
 class ClaimTreasures:
     """Open + claim treasures earned from occupying cells (deterministic).
 
-    A pawn with a non-empty ``treasures`` field has a pending chest. We batch
-    open (unopened) then claim, capped at the current chest budget. Best-effort:
-    a batch error (e.g. already-opened) never blocks the loop.
+    A pawn with a non-empty ``treasures`` field has a pending chest. Every chest is opened
+    (that only reveals it); one that would mostly overflow storage is claimed later — see
+    ``chest_hold``. Capped at the current chest budget. Best-effort: a batch error (e.g.
+    already-opened) never blocks the loop.
     """
     name: str = "claim_treasures"
     poll_every_s: float = 600.0   # look for chests even when the flag is off (a missed push)
+    hold_every_s: float = 120.0   # ... and this often while chests wait for storage room
     clock: object = None
-    _targets: object = None
+    config: object = None         # GameConfig (lazy); False = unavailable
+    on_event: object = None
+    _armies: object = None
+    _state: object = None
     _last_poll: float = 0.0
+    _held: list = field(default_factory=list)   # chests waiting for storage room
+    _wait: bool = False           # chests were left in the bags at the last look
 
     @staticmethod
     def _pending(armies) -> list[dict]:
@@ -2169,11 +2176,35 @@ class ClaimTreasures:
                 out.append({"index": int(a.get("index", 0)), "auid": str(a.get("uid"))})
         return out
 
+    @staticmethod
+    def _storage(state) -> tuple[dict, dict] | None:
+        """``(have, caps)`` of the basic resources, None while the caps are unknown."""
+        g, w = int(state.granary_cap or 0), int(state.warehouse_cap or 0)
+        if not g or not w:
+            return None
+        r = state.resources
+        return ({"cereal": r.cereal, "timber": r.timber, "stone": r.stone},
+                {"cereal": g, "timber": w, "stone": w})
+
+    def _bag_cap(self, pawn_id) -> int:
+        if self.config is None:
+            from nta_agent.data.config import GameConfig
+            try:
+                self.config = GameConfig.load()
+            except Exception:
+                self.config = False
+        if not self.config:
+            return 0
+        return int((self.config.table("pawnBase").get(int(pawn_id or 0)) or {}).get("bag_cap") or 0)
+
     def applies(self, state: GameState, actions: Actions) -> bool:
         # Cheap gate: only fetch armies when the server flags a new treasure.
         import time as _time
+
+        from nta_agent.execution.chest_hold import MAX_WASTE, chests_of, split, waste
         player = (state.raw or {}).get("player", {}) or {}
         now = float((self.clock or _time.time)())
+        storage = self._storage(state)
         if not player.get("hasNewTreasure"):
             # The flag is pushed (NEW_TREASURE), but a missed push must not strand a chest for
             # good: look at the armies every ``poll_every_s`` anyway (the first call only sets
@@ -2183,6 +2214,10 @@ class ClaimTreasures:
                 return False
             if now - self._last_poll < self.poll_every_s:
                 return False
+        elif self._wait and now - self._last_poll < self.hold_every_s:
+            # the flag stays on while chests wait: no fetch every tick, unless one fits now
+            if not (storage and any(waste(c, *storage) <= MAX_WASTE for c in self._held)):
+                return False
         self._last_poll = now
         try:
             armies = actions.get_player_armys()
@@ -2191,18 +2226,67 @@ class ClaimTreasures:
         from nta_agent.execution.treasure_model import chest_budget
         budget = chest_budget(state)
         targets = self._pending(armies)
-        self._targets = targets[:budget] if budget < 10_000 else targets
-        return bool(self._targets)
+        if budget < 10_000:
+            targets = targets[:budget]
+        uids = {t["auid"] for t in targets}
+        self._armies = [a for a in armies or [] if str(a.get("uid")) in uids]
+        self._state = state
+        if not targets:
+            self._keep(actions, [], False)
+            return False
+        if storage and all(c.opened for c in chests_of(self._armies)):
+            claim, hold = split(self._armies, *storage, self._bag_cap)
+            if not claim:
+                self._keep(actions, hold, True)
+                return False
+        return True
+
+    def _keep(self, actions, hold, wait) -> None:
+        if len(hold) > len(self._held) and self.on_event:
+            self.on_event("chests_held", {"count": len(hold)})
+        self._held, self._wait = list(hold), wait
+        actions.held_chests = list(hold)   # a dismissal claims these first (Actions)
 
     def act(self, actions: Actions) -> None:
-        targets, self._targets = self._targets, None
+        from nta_agent.execution.chest_hold import chests_of, merge_opened, split
+        armies, self._armies = self._armies, None
+        state, self._state = self._state, None
+        targets = self._pending(armies)
         if not targets:
             return
+        storage = self._storage(state)
+        if storage is None:   # storage size unknown: nothing to compare with, claim everything
+            try:
+                actions.open_armys_treasure(targets)
+                actions.claim_armys_treasure(targets)
+            except Exception:
+                pass  # best-effort; never block the loop
+            return
+        closed = {c.auid for c in chests_of(armies) if not c.opened}
+        if closed:
+            try:
+                merge_opened(armies, actions.open_armys_treasure(
+                    [t for t in targets if t["auid"] in closed]))
+            except Exception:
+                pass
+        claim, hold = split(armies, *storage, self._bag_cap)
+        unread = {c.auid for c in chests_of(armies) if not c.opened}
+        partial = {c.auid for c in hold} | unread
+        whole = [t for t in targets if t["auid"] not in partial]
+        failed = False
         try:
-            actions.open_armys_treasure(targets)
-            actions.claim_armys_treasure(targets)
+            if whole:
+                actions.claim_armys_treasure(whole)
         except Exception:
-            pass  # best-effort; never block the loop
+            failed = True
+        for c in claim:
+            if c.auid not in partial:
+                continue
+            try:
+                actions.claim_treasure(c.auid, c.puid, c.uid)
+            except Exception:
+                failed = True
+        self._keep(actions, hold, bool(hold or unread or failed))
 
 
 @dataclass

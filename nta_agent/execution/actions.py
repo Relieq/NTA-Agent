@@ -491,6 +491,22 @@ class Actions:
         """Batch-claim opened treasures (GAME_HD_ClaimArmysTreasure)."""
         return self._with_output("game/HD_ClaimArmysTreasure", "rewards", {"targets": targets})
 
+    def claim_treasure(self, army_uid: str, pawn_uid: str, uid: str) -> dict:
+        """Claim ONE opened chest of a soldier (GAME_HD_ClaimTreasure)."""
+        return self._with_output("game/HD_ClaimTreasure", "rewards",
+                                 {"auid": str(army_uid), "puid": str(pawn_uid), "uid": str(uid)})
+
+    def _claim_held(self, army_uid: str, pawn_uid: str | None = None) -> None:
+        """Chests kept back for lack of storage vanish with a dismissed soldier: claim first."""
+        held = getattr(self, "held_chests", None) or []
+        for c in [c for c in held if c.auid == str(army_uid)
+                  and (pawn_uid is None or c.puid == str(pawn_uid))]:
+            held.remove(c)
+            try:
+                self.claim_treasure(c.auid, c.puid, c.uid)
+            except Exception:
+                pass  # best-effort: already claimed, or the army cannot right now
+
     # ---- formation (tank troop order) ----------------------------------- #
     def move_area_pawns(self, index: int, army_uid: str, assignment: dict) -> dict:
         """Set the grid positions of an army's pawns (GAME_HD_MoveAreaPawns).
@@ -588,6 +604,7 @@ class Actions:
 
     def dismiss_army(self, index: int, army_uid: str, pawn_id: int = 0) -> dict:
         """Dismiss an army (GAME_HD_DismissArmy). ``pawn_id`` 0 = whole army."""
+        self._claim_held(army_uid)
         return self.session.request("game/HD_DismissArmy",
                                     {"index": int(index), "armyUid": str(army_uid),
                                      "pawnId": int(pawn_id)})  # schema name (was "id": dropped)
@@ -596,6 +613,7 @@ class Actions:
         """Dismiss a SINGLE pawn by uid (GAME_HD_DismissPawn) — the normal way to drop
         individual soldiers (returns a small resource refund). An army that reaches 0
         pawns is auto-removed by the server."""
+        self._claim_held(army_uid, pawn_uid)
         return self.session.request("game/HD_DismissPawn",
                                     {"index": int(index), "armyUid": str(army_uid), "uid": str(pawn_uid)})
 
