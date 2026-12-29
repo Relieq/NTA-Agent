@@ -1,6 +1,8 @@
 export async function getJSON(u){ try{ const r=await fetch(u); return await r.json(); }catch(e){ return null; } }
 export async function postJSON(u, body){
  try{ const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      // the page is newer than the running dashboard: it does not know this button yet
+      if(r.status===404) return {ok:false,error:"Dashboard đang chạy bản cũ. Hãy đóng rồi mở lại dashboard."};
       return await r.json(); }catch(e){ return null; }
 }
 export function usePolling(fn, ms){

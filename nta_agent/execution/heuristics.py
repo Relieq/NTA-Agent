@@ -278,6 +278,7 @@ class BuildOrder:
     craft_pending_source: object = None  # callable -> Forge.craft_waiting (yield to them)
     cities_source: object = None  # callable -> [{"index", "id"}] resource buildings ordered
     held_source: object = None    # callable -> building ids whose construction was cancelled
+    cells_source: object = None   # callable -> cells we own (0 = unknown); the main hall needs them
     queue_cooldown: int = 24  # back off when the build queue is busy (~2min)
     on_event: object = None   # on_event(kind, detail): rejected builds are reported (#82)
     _pending: object = None  # BuildAction chosen in applies()
@@ -447,13 +448,28 @@ class BuildOrder:
         return out
 
     def _refused(self, state) -> set:
-        """Steps not to take: refused by the server, or cancelled by the player."""
+        """Steps not to take: refused by the server, cancelled by the player, or asking for
+        more cells than we own (a refusal would block the step long after we have them)."""
         try:
             held = set(self.held_source() or ()) if self.held_source is not None else set()
         except Exception:
             held = set()
         return (self._blocked | {("construct", i) for i in held}
-                | {(b.uid, b.lv + 1) for b in state.builds if b.id in held})
+                | {(b.uid, b.lv + 1) for b in state.builds if b.id in held}
+                | self._short_of_cells(state))
+
+    def _short_of_cells(self, state) -> set:
+        from nta_agent.execution.build_planner import cells_needed
+        cfg = self._cfg()
+        try:
+            cells = int(self.cells_source() or 0) if self.cells_source is not None else 0
+        except Exception:
+            cells = 0
+        if not cells or not cfg:
+            return set()
+        return {(b.uid, b.lv + 1) for b in state.builds
+                if (up := cfg.build_upgrade(b.id, b.lv + 1)) is not None
+                and cells_needed(up.prep_cond) > cells}
 
     def _plan_order(self, state, cfg) -> tuple[list, list]:
         """The order to build in and what to leave out. A storage that already stands is
@@ -3121,6 +3137,9 @@ class ReviveInjured:
             armies = actions.get_player_armys()  # refresh occupancy for the next revive
 
 
+LVING_QUEUE = 6    # pawns the drill ground takes at once (engine isPawnLvingQueueFull)
+
+
 @dataclass
 class Leveling:
     """Run the exp-book leveling cycle over the FARM GROUP (profile.army.group,
@@ -3202,6 +3221,9 @@ class Leveling:
             return end("xong" if queued else "không còn gì để nâng")
         if not todo or not is_idle(army):
             return False                   # leveling / marching: wait
+        # the snapshot may lag what we queued: those not a level up yet are still in there
+        if len(q | {u for u, lv in queued.items() if lv_now.get(u, 10 ** 6) <= lv}) >= LVING_QUEUE:
+            return False                   # the drill ground is full: wait for a place
         main = actions.main_city_index()
         here = int(army.get("index", 0) or 0)
         if here != main:
@@ -3279,9 +3301,10 @@ class Leveling:
                 dig_live = False
         if dig_live:
             home_farm = []
+        q = self._queue_uids(state)
         act = next_level_action(home_farm, level_army, target, farm_home=bool(home_farm),
-                                queue_uids=self._queue_uids(state),
-                                exp_book=state.resources.exp_book,
+                                queue_uids=q,   # full: nothing more to level, swaps go on
+                                exp_book=state.resources.exp_book if len(q) < LVING_QUEUE else 0,
                                 max_leveling=int(cfg.get("max_leveling", 1) or 1))
         if act is not None and act.kind == "level" and self.cereal_hold_source is not None:
             # in place too: the revive's cereal comes first
@@ -3305,7 +3328,8 @@ class Leveling:
     # freshness, like the build queue); 500020 = the army started marching.
     # 500079 already-queued, 500020 army-marching, 500012 not-enough-resources
     # (exp-book ran out; a stale estimate let it try — wait, don't spam).
-    QUIET_ECODES = ("500079", "500020", "500012")
+    # 500101 = the drill ground's queue is full.
+    QUIET_ECODES = ("500079", "500020", "500012", "500101")
     res_cooldown: int = 120    # ~10min: exp-books won't appear soon
 
     def act(self, actions: Actions) -> None:
@@ -3373,7 +3397,7 @@ class BufferLeveling:
     on_event: object = None
     check_every: int = 2
     fail_cooldown: int = 12
-    queue_cap: int = 6             # engine isPawnLvingQueueFull
+    queue_cap: int = LVING_QUEUE
     # books out, marching, drill ground, already queued, queue full, cell in battle, cell full
     QUIET_ECODES = ("500012", "500020", "500080", "500079", "500101", "500036", "500037")
     territory_source: object = None  # callable -> (owned cells, centers) (runner)

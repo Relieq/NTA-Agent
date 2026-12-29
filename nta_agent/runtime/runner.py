@@ -455,6 +455,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
             rule.pending_forts_source = lambda: _fq.load(cfg.pending_forts_path)
             rule.cities_source = lambda: _cq.load(cfg.pending_cities_path)
             rule.held_source = lambda: _cq.held(cfg.held_builds_path)
+            rule.cells_source = lambda: json.loads(
+                cfg.forts_path.read_text(encoding="utf-8")).get("owned_count")
             rule.on_event = log.append   # build_rejected (#82)
     # who may touch which army: one priority list (chat > dig > composer > buffers > spares > ...)
     from nta_agent.execution.claims import ArmyClaims

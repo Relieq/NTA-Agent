@@ -25,6 +25,7 @@ class BuildAction:
     up: object         # BuildUpgrade for the target level
     build: object = None  # existing Building (upgrades); None for constructs
 _PREP_NEED_BUILDING = 4  # prep_cond "4,<buildId>,<lv>": need that building at <lv>
+_PREP_CELLS = 12         # prep_cond "12,0,<n>": own <n> cells
 
 
 def parse_prep_cond(s: str) -> list[tuple[int, int, int]]:
@@ -43,6 +44,12 @@ def parse_prep_cond(s: str) -> list[tuple[int, int, int]]:
             except ValueError:
                 continue
     return out
+
+
+def cells_needed(prep_cond: str) -> int:
+    """Owned cells a step asks for (type 12, only the main hall has it), 0 = none."""
+    return max((n for ctype, _p, n in parse_prep_cond(prep_cond) if ctype == _PREP_CELLS),
+               default=0)
 
 
 def _prep_ok(prep_cond: str, level_by_id: dict[int, int]) -> bool:
