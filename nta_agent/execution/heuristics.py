@@ -4152,6 +4152,8 @@ class ArmyComposer:
     excluded_source: object = None   # callable -> uids a higher-priority owner holds (ArmyClaims)
     cereal_need: int = 0             # cereal of the next recruit: leveling leaves it alone
     cereal_hold_source: object = None  # callable -> cereal kept for a revive (it comes first)
+    origin_source: object = None     # callable(pawn uid) -> the army a dead pawn belongs to
+    gone_source: object = None       # callable -> dead pawns the server refuses to revive
     _assembling: object = None       # None = not judged yet (first tick): follows 'a goal exists'
     rename_retry_ticks: int = 12      # after a failed rename (e.g. 500036 in battle)
     _rename_wait: dict = field(default_factory=dict)  # uid -> applies() calls to skip
@@ -4201,6 +4203,22 @@ class ArmyComposer:
         return ({str(u) for u in (active_formation(self.profile).get("group") or [])}
                 | _held_elsewhere(self.excluded_source))
 
+    def _coming_back(self, state, armies) -> tuple[dict, dict]:
+        """Pawns being revived, per army they return to (see ``rescue.coming_back``)."""
+        if self.origin_source is None:
+            return {}, {}
+        from nta_agent.execution.rescue import coming_back
+        rev = getattr(self.profile, "revive", None) or {}
+        dead = []
+        if rev.get("enabled", True):   # revive switched off: nobody comes back, recruit
+            player = (getattr(state, "raw", None) or {}).get("player") or {}
+            try:
+                gone = {str(u) for u in (self.gone_source() if self.gone_source else ()) or ()}
+            except Exception:
+                gone = set()
+            dead = [p for p in player.get("injuryPawns") or [] if str(p.get("uid")) not in gone]
+        return coming_back(armies, dead, self.origin_source)
+
     def applies(self, state: GameState, actions: Actions) -> bool:
         for u in list(self._rename_wait):
             self._rename_wait[u] -= 1
@@ -4236,9 +4254,10 @@ class ArmyComposer:
         self._main_lv = _caps.main_city_lv(state)
         capped = [t for t in target if int(t.get("size", 9) or 9) > cap]
         plan_target = [{**t, "size": min(int(t.get("size", 9) or 9), cap)} for t in target]
+        returning, homeless = self._coming_back(state, armies)
         plan = plan_composition_step(plan_target, armies, city, self._strike_uids,
                                      self._reserved(state), self._unlocked(state), army_cap=0,
-                                     pawn_cap=cap)
+                                     pawn_cap=cap, returning=returning, homeless=homeless)
         self._plan = plan
         self._city = city
         self._strike_uids = [a["uid"] for a in plan["assign"]]
@@ -4253,7 +4272,8 @@ class ArmyComposer:
             army = by_uid.get(u) if u else None
             have = sum(1 for p in (army.get("pawns") or [])
                        if int(p.get("id", 0) or 0) == a["pawn_id"]) if army else 0
-            if u and have < a["size"]:
+            # one that only waits for its own dead to be revived keeps farming meanwhile
+            if u and have + (returning.get(str(u)) or {}).get(a["pawn_id"], 0) < a["size"]:
                 incomplete.add(u)
         self.locked_uids = incomplete
         # name each assigned army AS SOON AS it holds a pawn of its row's type (player
@@ -4306,6 +4326,14 @@ class ArmyComposer:
                     pass
             self.locked_uids = set()
             self._strike_uids = []
+            return False
+        if not plan["actions"] and plan.get("awaiting") and not incomplete:
+            # every missing pawn is being revived: nothing to recruit, nothing to hold back
+            self.status_extra = {}
+            self._status({"active": True, "blocked": False, "done": False,
+                          "issues": [f"chờ {plan['awaiting']} lính hồi sinh trở về đội"],
+                          "strike": self._strike_uids})
+            self._cooldown = self.wait_cooldown
             return False
         self.assembling = True
         wait = self._waiting_for_resources(state, plan)

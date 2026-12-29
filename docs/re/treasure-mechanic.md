@@ -80,5 +80,5 @@ as the data allows now.
 - A soldier carries `pawnBase.bag_cap` chests (0-3); chests that find no place are lost, and
   a dead or dismissed soldier takes its chests along.
 - So `execution/chest_hold.py`: open all, claim a chest while at most 25% of its basic
-  resources would be lost, keep the rest; an army with under 1/3 of its bag places free
+  resources would be lost or it also holds iron/books/scrolls/fixators, keep the rest; an army with under 1/3 of its bag places free
   claims its least wasteful chests; a dismissal claims that soldier's chests first.

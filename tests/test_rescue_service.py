@@ -144,3 +144,23 @@ def test_a_pawn_whose_home_is_full_keeps_a_slot_in_a_group_army_of_its_type(tmp_
     s.actions.armies = [home, other, r]
     s.tick(_state())
     assert "O" in s.vacancy_uids()
+
+
+def test_a_pawn_that_just_died_holds_its_slot_before_the_service_ran(tmp_path):
+    """First tick after a restart / between two refreshes: Recruit asks before the service has
+    looked, and used to fill the slot (2026-12-29)."""
+    svc = _svc(tmp_path, [A("home", "Đội 1", n=8)])[0]
+    svc.book.set("dead1", "home")
+    svc.actions._state = _state(["dead1"])
+    assert svc.vacancy_uids() == {"home"}
+
+
+def test_coming_back_counts_dead_curing_and_rescued_pawns_once():
+    from nta_agent.execution.rescue import coming_back
+    home = {**A("home", "Đội 1", n=5), "curingPawns": [{"uid": "c", "id": 3305}]}
+    resc = {**A("r", NEW_ARMY_NAME, n=0), "pawns": [{"uid": "x", "id": 3305}],
+            "curingPawns": [{"uid": "y", "id": 3206}]}
+    origin = {"x": "home", "y": "gone", "d": "home"}.get
+    by_army, homeless = coming_back([home, resc], [{"uid": "d", "id": 3305}, {"uid": "x", "id": 3305}],
+                                    origin)
+    assert by_army == {"home": {3305: 3}} and homeless == {3206: 1}

@@ -25,6 +25,7 @@ class RescueService:
         self.every = max(1, int(every))
         self.retry_s = retry_s
         self.cap = cap
+        self.strike_source = None   # callable -> armies of the player's strike goal
         self._n = 0
         self._rescue: set[str] = set()
         self._vacancy: set[str] = set()
@@ -36,7 +37,12 @@ class RescueService:
         return set(self._rescue)
 
     def vacancy_uids(self) -> set[str]:
-        return set(self._vacancy)
+        # the dead of THIS moment too: ``_vacancy`` is refreshed every few ticks and is still
+        # empty on the first tick after a restart, long enough to refill the slot
+        state = getattr(self.actions, "_state", None)
+        player = (getattr(state, "raw", None) or {}).get("player") or {}
+        dead = {str(p.get("uid")) for p in player.get("injuryPawns") or []}
+        return set(self._vacancy) | self.book.origins_of(dead)
 
     def origin_of(self, pawn_uid: str) -> str | None:
         return self.book.origin(pawn_uid)
@@ -44,9 +50,14 @@ class RescueService:
     def _group(self) -> list[str]:
         try:
             from nta_agent.execution.profile import active_formation
-            return [str(g) for g in (active_formation(self.profile).get("group") or [])]
+            group = [str(g) for g in (active_formation(self.profile).get("group") or [])]
         except Exception:
-            return []
+            group = []
+        try:
+            strike = [str(u) for u in (self.strike_source() or ()) if u] if self.strike_source else []
+        except Exception:
+            strike = []
+        return group + [u for u in strike if u not in group]
 
     # --- the tick ------------------------------------------------------------------------
     def tick(self, state) -> None:

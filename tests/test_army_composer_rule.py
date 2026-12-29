@@ -560,3 +560,20 @@ def test_army_count_cap_is_reported_not_retried_silently():
     (_, d), = [e for e in events if e[0] == "composition_blocked"]
     assert "8 đội" in d["issues"][0] and "lv12" in d["issues"][0]
     assert status[-1]["blocked"] is True
+
+
+def test_a_dead_pawn_is_waited_for_and_its_army_keeps_farming():
+    target = [{"pawn_id": 3305, "armies": 2, "size": 3}]
+    armies = [_army("a", [3305] * 2, index=555), _army("b", [3305] * 3)]
+    st = _state()
+    st.raw["player"]["injuryPawns"] = [{"uid": "dead1", "id": 3305, "lv": 3}]
+    prof, act, status = _profile(target), FakeActions(armies), []
+    r = ArmyComposer(profile=prof, origin_source={"dead1": "a"}.get, status_sink=status.append)
+    assert r.applies(st, act) is False
+    assert act.calls == [] and r.locked_uids == set() and r.assembling is False
+    assert "hồi sinh" in status[-1]["issues"][0]
+    # the server says that pawn is gone, or the player switched reviving off: recruit after all
+    r = ArmyComposer(profile=prof, origin_source={"dead1": "a"}.get, gone_source=lambda: ["dead1"])
+    assert r.applies(st, act) is True
+    prof.revive = {"enabled": False}
+    assert ArmyComposer(profile=prof, origin_source={"dead1": "a"}.get).applies(st, act) is True

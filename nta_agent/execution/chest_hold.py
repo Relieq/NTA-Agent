@@ -2,7 +2,9 @@
 
 RE (engine): opening a chest only REVEALS its rewards; the resources enter storage when it
 is CLAIMED, and what passes the cap is lost (client ``checkRewardFull`` warns about it). So
-every chest is opened, and one that would mostly overflow waits until storage has room.
+every chest is opened, and one that would mostly overflow waits until storage has room —
+unless it also holds iron, books, scrolls or fixators: those are worth more than the
+overflow (user 2026-12-29).
 Waiting is not free: a soldier carries ``pawnBase.bag_cap`` chests, a full bag loses the
 chests of the next cell. An army short of room therefore claims its least wasteful ones.
 """
@@ -58,9 +60,10 @@ def merge_opened(armies, reply) -> None:
 
 
 def waste(chest: Chest, have: dict, caps: dict) -> float:
-    """Share (0..1) of the chest's basic resources that would not fit in storage."""
+    """Share (0..1) of the chest's basic resources that would not fit in storage; 0 for a
+    chest with special goods (never held back)."""
     total = sum(chest.basic.values())
-    if not total:
+    if not total or chest.special:
         return 0.0
     return sum(min(n, max(0, have.get(k, 0) + n - caps[k]))
                for k, n in chest.basic.items()) / total
@@ -80,8 +83,8 @@ def split(armies, have: dict, caps: dict, bag_cap) -> tuple[list[Chest], list[Ch
         for k, n in c.basic.items():
             have[k] = min(caps[k], have.get(k, 0) + n) if have.get(k, 0) < caps[k] else have[k]
 
-    def best(pool):  # least wasteful, then the one with iron/books...
-        return min(pool, key=lambda c: (waste(c, have, caps), not c.special))
+    def best(pool):  # least wasteful; the plain ones first, they need the room most
+        return min(pool, key=lambda c: (waste(c, have, caps), c.special))
 
     while hold and waste(best(hold), have, caps) <= MAX_WASTE:
         take(best(hold))

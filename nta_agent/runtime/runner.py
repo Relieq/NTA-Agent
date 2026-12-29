@@ -470,9 +470,13 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
         if rescue is not None and getattr(_r, "name", "") == "revive_injured":
             _r.origin_source = rescue.origin_of
         if rescue is not None and getattr(_r, "name", "") == "army_composer":
+            # an army short of a dead pawn stays in the goal (it counts as on its way back);
+            # reserving it made the composer recruit a whole new army for its slot
             _blocked_for_composer = _r.excluded_source
             _r.excluded_source = lambda b=_blocked_for_composer: (
-                set(b() if b else ()) | rescue.vacancy_uids() | rescue.rescue_uids())
+                set(b() if b else ()) | rescue.rescue_uids())
+            _r.origin_source = rescue.origin_of
+            rescue.strike_source = lambda c=_r: list(getattr(c, "_strike_uids", None) or [])
     for _r in _rules:
         if getattr(_r, "name", "") in ("recruit", "army_composer", "buffer_leveling"):  # per-match price
             from nta_agent.runtime import world_random as _wr_cost
@@ -483,6 +487,9 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     if _revive is not None:
         from nta_agent.runtime import world_random as _wr_rev
         _revive.cost_source = lambda: _wr_rev.load_pawn_costs(cfg.world_random_path)
+        if _composer is not None:
+            _composer.gone_source = lambda r=_revive: [
+                u for u, until in dict(getattr(r, "_skip", {})).items() if until > _time.time()]
 
         def _revive_hold(r=_revive):
             return int(getattr(r, "cereal_need", 0) or 0)
