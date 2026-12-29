@@ -285,5 +285,85 @@ def test_a_task_reads_as_a_sentence():
     st = _state(guide=[20100105, 20102601])
     st.raw["player"]["guideTasks"][0]["progress"] = 1
     rows = ClaimTasks().view(st)
-    assert rows[0] == {"kind": "guide", "text": "Chiếm 1 mảnh Đất Lv5", "done": True, "why": ""}
+    assert rows[0] == {"kind": "guide", "text": "Chiếm 1 mảnh Đất Lv5", "done": True, "why": "",
+                       "wait_until": 0}
     assert "{" not in rows[1]["text"] and "cityText" not in rows[1]["text"] and not rows[1]["done"]
+
+
+# ---- a reward storage has no room for waits, like the chests (user 2026-12-29) ---- #
+class _Rewards:
+    def table(self, name):
+        done = {"cond": "11001,1,1", "show_progress": 1}
+        return {1: {**done, "reward": "1,0,1000|2,0,1000|3,0,1000"},
+                2: {**done, "reward": "9,0,5|2,0,1000"},
+                3: {"reward": "2,0,1000"}} if name == "guideTask" else {}
+
+
+def _full(tasks, timber=10_000):
+    st = _st(tasks)
+    st.granary_cap = st.warehouse_cap = 10_000
+    st.resources.timber = st.resources.stone = timber
+    return st
+
+
+def _ticks(rule, st, act, n=4):
+    for _ in range(n):
+        if rule.applies(st, act):
+            rule.act(act)
+    return [c[1] for c in act.calls]
+
+
+def _clock(monkeypatch):
+    import time
+    clock = [10_000.0]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    return clock
+
+
+def test_a_reward_waits_for_room_but_one_hour_at_most(monkeypatch, tmp_path):
+    clock, act, st = _clock(monkeypatch), FakeActions(), _full([(1, 1)])
+    path = tmp_path / "task_hold.json"
+    rule = ClaimTasks(config=_Rewards(), hold_path=path)
+    assert _ticks(rule, st, act) == []
+    assert rule.view(st)[0]["wait_until"] == clock[0] + 3600
+    clock[0] += 3500
+    rule = ClaimTasks(config=_Rewards(), hold_path=path)       # a restart does not begin again
+    assert _ticks(rule, st, act) == []
+    clock[0] += 101
+    assert _ticks(rule, st, act, 1) == [1]
+
+
+def test_a_waiting_reward_is_claimed_as_soon_as_it_fits(monkeypatch):
+    _clock(monkeypatch)
+    act, st = FakeActions(), _full([(1, 1)])
+    rule = ClaimTasks(config=_Rewards())
+    assert _ticks(rule, st, act) == []
+    st.resources.timber = 9_300                # 300 timber + 1000 stone lost: still too much
+    assert _ticks(rule, st, act) == []
+    st.resources.stone = 9_300                 # 600 of 3000 lost: under a quarter
+    assert _ticks(rule, st, act, 1) == [1]
+
+
+def test_iron_never_waits_and_unknown_storage_holds_nothing(monkeypatch):
+    _clock(monkeypatch)
+    act = FakeActions()
+    assert _ticks(ClaimTasks(config=_Rewards()), _full([(1, 1), (2, 1)]), act, 1) == [2]
+    assert _ticks(ClaimTasks(config=_Rewards()), _st([(1, 1)]), FakeActions(), 1) == [1]
+
+
+def test_the_hour_starts_when_the_task_is_finished(monkeypatch):
+    clock, act, st = _clock(monkeypatch), FakeActions(reject={1}), _full([(1, 0)])
+    rule = ClaimTasks(config=_Rewards())
+    _ticks(rule, st, act)
+    clock[0] += 7200                           # unfinished for two hours with full storage
+    st.raw["player"]["guideTasks"][0]["progress"] = 1
+    act.calls.clear()
+    assert _ticks(rule, st, act) == []
+
+
+def test_a_task_of_unknown_status_waits_too(monkeypatch):
+    clock, act, st = _clock(monkeypatch), FakeActions(), _full([(3, 0)])
+    rule = ClaimTasks(config=_Rewards())
+    assert _ticks(rule, st, act) == []
+    clock[0] += 3601
+    assert _ticks(rule, st, act, 1) == [3]

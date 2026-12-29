@@ -39,8 +39,8 @@ export default {
    left:b.endAt ? b.endAt/1000-live.now : (b.surplusTime||0)/1000 })));
   const rewards=computed(()=>{ const nx=free.value.next||{}, w=(free.value.today||{}).wheel;
    return [["Vòng quay hôm nay",(w??"?")+" trên 10"],...FREE.map(([k,t])=>[t, !nx[k] ? "chưa rõ" : nx[k]<=live.now ? "tới lượt nhận" : "sau "+dur(nx[k]-live.now)]),
-    ...DAY.flatMap(([k,name])=>{ const all=(S.value.tasks||[]).filter(t=>t.kind===k), wait=all.filter(t=>t.done), go=all.length-wait.length;
-     return all.length ? [[name, [wait.length ? wait.length+" chờ nhận"+(wait.find(t=>t.why) ? " ("+wait.find(t=>t.why).why+")" : "") : "", go ? go+" đang làm" : ""].filter(Boolean).join(", "), all.map(t=>t.text).filter(Boolean).join("; ")]] : []; })]; });
+    ...DAY.flatMap(([k,name])=>{ const all=(S.value.tasks||[]).filter(t=>t.kind===k), full=all.filter(t=>t.done&&t.wait_until>live.now), wait=all.filter(t=>t.done&&!full.includes(t)), go=all.length-wait.length-full.length;
+     return all.length ? [[name, [wait.length ? wait.length+" chờ nhận"+(wait.find(t=>t.why) ? " ("+wait.find(t=>t.why).why+")" : "") : "", full.length ? full.length+" đợi kho có chỗ, nhận muộn nhất sau "+dur(Math.min(...full.map(t=>t.wait_until))-live.now) : "", go ? go+" đang làm" : ""].filter(Boolean).join(", "), all.map(t=>t.text).filter(Boolean).join("; ")]] : []; })]; });
   const saving=computed(()=>{ const c=S.value.chest_saving; return alive() && c && c.cells ? c : null; });
   const justRejected=computed(()=>rejected.value.filter(r=>live.now-r.ts<3600).length);
   return { live, num, dur, R, SMALL, stocks, fullNames, rows, n, head, recent, threat, defend, queue, S, rewards, justRejected, saving };

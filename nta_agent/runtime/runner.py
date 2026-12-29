@@ -464,6 +464,8 @@ def run(cfg: RuntimeConfig, *, ticks: int = 0, session=None, engine=None) -> Non
     _builder = next((r for r in _rules if getattr(r, "name", "") == "build_order"), None)
     _occupy_rule = next((r for r in _rules if getattr(r, "name", "") == "occupy_cell"), None)
     _task_rule = next((r for r in _rules if getattr(r, "name", "") == "claim_tasks"), None)
+    if _task_rule is not None:
+        _task_rule.hold_path = cfg.task_hold_path
 
     def _dig_group_uids():   # the farm group IS the dig group while a confirmed dig is on
         try:                 # ...and while it gathers for a group strike (an automatic dig):

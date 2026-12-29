@@ -8,9 +8,10 @@ housekeeping that keeps the account ticking over.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import ClassVar, Protocol
 
 from nta_agent.execution.actions import Actions
 from nta_agent.execution.captcha import ANTI_CHEAT_ECODE, CaptchaRequired
@@ -2617,8 +2618,15 @@ class ClaimTasks:
     still short of its target is not tried (only re-checked now and then, in case
     progress is stale). Tasks without a known target (``show_progress`` 0 / not in
     the tables) are attempted once per sweep and retried when the task SET changes.
+
+    Like the chests, a reward of only cereal / timber / stone that would mostly overflow
+    storage waits for room, but at most ``HOLD_S``: claiming it may open the next task. The
+    wait is written down (``hold_path``) so that a restart does not begin it again.
     """
+    HOLD_S: ClassVar[float] = 3600.0
     name: str = "claim_tasks"
+    hold_path: object = None
+    _held: object = None      # {"kind:id": when its reward first did not fit}
     sweep_every: int = 20     # ticks between attempts on tasks of unknown status
     recheck_s: float = 300.0   # also try "unfinished" tasks this often (stale progress)
     first_recheck_s: float = 60.0  # ... the first one this long after the agent starts
@@ -2720,29 +2728,29 @@ class ClaimTasks:
             self._seen.clear()
         tasks = [(kind, t) for key, kind in self._KINDS for t in self._tasks(state, key)
                  if t.get("id") is not None]
+        now = _time.time()
+        self._note_held(state, tasks, now)
         # 1) finished tasks: claim now, no throttle (one per tick)
         for kind, t in tasks:
-            if (kind, t["id"]) not in self._seen and self._status(kind, t) == "done":
+            if ((kind, t["id"]) not in self._seen and self._status(kind, t) == "done"
+                    and not self._waiting(kind, t, now)):
                 self._pending = (kind, t["id"])
                 return True
         # 1b) a re-check in progress: try EVERY unfinished task, one per tick (it used to try
         # only the first one — a task that can never complete, like 'conquer a Lv4 land', sat
         # first for ever and the finished ones behind it were never claimed)
-        while self._recheck_queue:
-            kind, tid = self._recheck_queue.pop(0)
-            if any(k == kind and t.get("id") == tid for k, t in tasks):
-                self._pending = (kind, tid)
-                return True
+        if self._next_recheck(tasks, now):
+            return True
         if self._cooldown > 0:
             self._cooldown -= 1
             return False
         # 2) unknown status: one attempt per sweep, once per task set
         for kind, t in tasks:
-            if (kind, t["id"]) not in self._seen and self._status(kind, t) == "unknown":
+            if ((kind, t["id"]) not in self._seen and self._status(kind, t) == "unknown"
+                    and not self._waiting(kind, t, now)):
                 self._pending = (kind, t["id"])
                 return True
         # 3) "unfinished" ones now and then, in case our progress is stale
-        now = _time.time()
         if not self._last_recheck:
             # soon after (re)start, not a whole period later: the agent restarts often and a
             # 30-minute first wait meant a finished client-judged task was never tried
@@ -2754,11 +2762,69 @@ class ClaimTasks:
             opens = [(k, t) for k, t in tasks if self._status(k, t) == "open"]
             for kind, t in opens:
                 self._seen.discard((kind, t["id"]))
-            if opens:
-                self._pending = (opens[0][0], opens[0][1]["id"])
-                self._recheck_queue = [(k, t["id"]) for k, t in opens[1:]]
+            self._recheck_queue = [(k, t["id"]) for k, t in opens]
+            return self._next_recheck(tasks, now)
+        return False
+
+    def _next_recheck(self, tasks, now: float) -> bool:
+        while self._recheck_queue:
+            kind, tid = self._recheck_queue.pop(0)
+            t = next((t for k, t in tasks if k == kind and t["id"] == tid), None)
+            if t is not None and not self._waiting(kind, t, now):
+                self._pending = (kind, tid)
                 return True
         return False
+
+    # ---- a reward storage has no room for --------------------------------- #
+    def _wasteful(self, state: GameState, kind: str, task: dict) -> bool:
+        from nta_agent.execution.chest_hold import MAX_WASTE, Chest, waste
+        storage, cfg = ClaimTreasures._storage(state), self._cfg()
+        if not storage or not cfg:
+            return False
+        try:
+            row = cfg.table(dict(self._TABLE)[kind]).get(task.get("id")) or {}
+            parts = [[int(x) for x in p.split(",")] for p in str(row.get("reward") or "").split("|")
+                     if p]
+        except Exception:
+            return False
+        names = {1: "cereal", 2: "timber", 3: "stone"}
+        if not parts or any(len(p) < 3 or p[0] not in names for p in parts):
+            return False                     # also holds iron, books, ...: never waits
+        basic = {names[p[0]]: p[2] for p in parts}
+        return waste(Chest(0, "", "", "", basic), *storage) > MAX_WASTE
+
+    def _note_held(self, state: GameState, tasks, now: float) -> None:
+        """Start the clock of each reward that does not fit; forget those that fit or are gone.
+        A finished task has its own clock: waiting begins when it could be claimed."""
+        if self._held is None:
+            self._held = self._read_held()
+        held = {}
+        for kind, t in tasks:
+            if self._wasteful(state, kind, t):
+                key = self._hold_key(kind, t)
+                held[key] = min(now, float(self._held.get(key) or now))
+        if held != self._held:
+            self._held = held
+            if self.hold_path:
+                try:
+                    Path(self.hold_path).write_text(json.dumps(held), encoding="utf-8")
+                except OSError:
+                    pass
+
+    def _read_held(self) -> dict:
+        try:
+            d = json.loads(Path(self.hold_path).read_text(encoding="utf-8"))
+            return {str(k): float(v) for k, v in d.items()}
+        except (OSError, ValueError, TypeError, AttributeError):
+            return {}
+
+    def _hold_key(self, kind: str, task: dict) -> str:
+        return f"{kind}:{task.get('id')}:{self._status(kind, task)}"
+
+    def _waiting(self, kind: str, task: dict, now: float) -> float:
+        """When this reward is claimed at the latest, 0 = it need not wait."""
+        since = (self._held or {}).get(self._hold_key(kind, task))
+        return since + self.HOLD_S if since is not None and now - since < self.HOLD_S else 0
 
     def act(self, actions: Actions) -> None:
         if not self._pending:
@@ -2778,12 +2844,14 @@ class ClaimTasks:
 
     def view(self, state: GameState) -> list[dict]:
         """The tasks for the dashboard: what each asks, how far it is, why a claim failed."""
+        import time as _time
         self._state_ref = state
         out = []
         for key, kind in self._KINDS:
             for t in self._tasks(state, key):
                 done = self._status(kind, t) == "done"
                 out.append({"kind": kind, "text": self._text(kind, t), "done": done,
+                            "wait_until": self._waiting(kind, t, _time.time()) if done else 0,
                             "why": self._why(kind, t) if done else ""})
         return out
 
