@@ -86,7 +86,7 @@ Army có state `TONDEN` (屯田): trú trên ô để **sản xuất tài nguyê
 | `HD_ClaimArmyTreasure` | ✅ | `{index, auid}` | Nhận rương đã mở. `actions.claim_army_treasure`. |
 | `HD_OpenArmysTreasure` | ✅ | `{targets:[{index,auid}]}` | Mở hàng loạt. `actions.open_armys_treasure`. |
 | `HD_ClaimArmysTreasure` | ✅ | `{targets:[{index,auid}]}` | Nhận hàng loạt. `actions.claim_armys_treasure`. |
-| `HD_OpenTreasure` / `HD_ClaimTreasure` | ❓ | — | Rương chung (không theo army). |
+| `HD_OpenTreasure` / `HD_ClaimTreasure` | 🔶 | `{auid, puid, uid}` | Mở / nhận MỘT rương của một lính. `actions.claim_treasure` (chưa kiểm live). |
 
 Mô hình chi phí rương/loot: `execution/treasure_model.py`, cơ chế: [treasure-mechanic.md](treasure-mechanic.md).
 
