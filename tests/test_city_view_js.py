@@ -29,3 +29,14 @@ console.log(JSON.stringify([offer(f,3001,600,low,nm), offer(f,3002,600,low,nm),
     assert "B2002 cấp 3" in need and ready == "chờ đủ tài nguyên"
     assert stop == [{"name": "Xưởng Cưa", "running": True}, {"name": "Nông Trại", "running": False},
                     {"name": "Cứ Điểm", "running": False}, None]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_level_one_land_says_why_nothing_can_be_built(tmp_path):
+    script = tmp_path / "t.mjs"
+    script.write_text(f"""import {{ tooLow }} from {json.dumps(JS.as_uri())};
+console.log(JSON.stringify([{{lv:1,kind:"đá"}},{{lv:2,kind:"đá"}},{{lv:0,kind:""}},{{block:true,lv:0}},null].map(tooLow)));""",
+                      encoding="utf-8")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8",
+                         check=True).stdout
+    assert json.loads(out) == ["Đất cấp 1 không xây được Mỏ Đá, cần từ cấp 2.", "", "", "", ""]

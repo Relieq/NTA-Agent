@@ -3,7 +3,7 @@ import { keyOf } from "../account.js";
 import { live, landOf, alive, refresh } from "../live.js";
 import { TerrMap, MW, near4 } from "../map.js";
 import { cell, xy, dur, num, list, doing, whyCell } from "../words.js";
-import { offer, counts, waiting, stoppable, cityName } from "../cityview.js";
+import { offer, tooLow, counts, waiting, stoppable, cityName } from "../cityview.js";
 import MapLegend from "./MapLegend.js";
 const { ref, reactive, computed, watch, onMounted, onUnmounted } = window.Vue;
 const DIG_STATE={previewing:"Đang tính đường", preview:"Xem trước, chờ bạn xác nhận", active:"Đang dig",
@@ -160,7 +160,7 @@ export default {
    if(r && r.cell===i){ const late=r.members.filter(m=>!m.arrived).map(m=>m.name); title="Agent đang nhắm ô này";
     why="Phải "+r.members.length+" đội cùng đánh mới sạch. "+(late.length ? "Đang đợi "+list(late)+"." : "Các đội đã tới đủ."); }
    else if(k==="biên giới trống" && act.value){ title="Vì sao chưa đánh"; why=whyCell(v,l,((live.profile||{}).occupy||{}).max_loss); }
-   return { at:cell(i), res:offer(F.value,i,MW,(live.state||{}).builds,nm), stop:stoppable(F.value,i), kind:[cap(k),landText(i)].filter(Boolean).join(", ")+".", armies:t ? t.armies : [], title, why, mark:markText(i),
+   return { at:cell(i), res:offer(F.value,i,MW,(live.state||{}).builds,nm), low:k==="đã chiếm" ? tooLow(l) : "", stop:stoppable(F.value,i), kind:[cap(k),landText(i)].filter(Boolean).join(", ")+".", armies:t ? t.armies : [], title, why, mark:markText(i),
     near:cityGap(i)<=6, fort:gain.has(i) && !stoppable(F.value,i), gain:gain.get(i), rank:sites.value.findIndex(s=>s.index===i)+1, site:sites.value.find(s=>s.index===i), capped:F.value.fort_cap>0 && F.value.fort_count>=F.value.fort_cap,
     dig:(k==="trống"||k==="biên giới trống") && !(l&&l.block) }; });
   async function buildFort(){ const i=sel.value, r=await postJSON("/api/forts/build",{index:i});
@@ -210,6 +210,7 @@ export default {
       <p v-else-if="!pop.capped" class="mu">{{ pop.gain ? "Xây Cứ Điểm ở đây đưa "+pop.gain+" ô giàu gần hơn." : "Xây Cứ Điểm ở đây không đưa ô giàu nào gần hơn." }}</p>
       <p v-if="pop.near && !pop.capped" class="mu">Ô này trong vùng 6 ô quanh thành, nơi quân đã đi nhanh sẵn. Cứ Điểm ở đây chủ yếu để nối tuyến và hồi máu.</p>
       <p v-if="pop.capped" class="warn">Đã đủ số Cứ Điểm.</p><button v-else class="go" @click="buildFort">Xây Cứ Điểm ở đây</button></template>
+     <p v-if="pop.low" class="mu">{{ pop.low }}</p>
      <template v-if="pop.res"><p><b>{{ pop.res.name }}</b><br><span class="mu">{{ pop.res.gain }}. Tốn {{ pop.res.cost }}. Đã dùng {{ pop.res.used }} trên {{ pop.res.cap }} suất.</span></p>
       <p v-if="pop.res.need.length && !pop.res.full" class="warn">Còn thiếu {{ pop.res.need.join(", ") }}. Vẫn đặt xây được, agent sẽ nâng trước.</p>
       <p v-if="pop.res.full" class="warn">Đã đủ số {{ pop.res.name }}.</p><button v-else @click="orderRes(pop.res)">Xây {{ pop.res.name }} ở đây</button></template>

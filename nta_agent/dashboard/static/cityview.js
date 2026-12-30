@@ -21,6 +21,12 @@ export function offer(f, i, MW, builds, nm) {
   full: !!kind.cap && used >= kind.cap, need: needs(kind, builds, nm) };
 }
 
+// why our empty cell with land `l` takes no farm / sawmill / quarry; "" = it does, or it never could
+export function tooLow(l) {
+ const id = l && l.lv === 1 && Object.keys(RES_CITY).find((k) => RES[k] === l.kind);
+ return id ? "Đất cấp 1 không xây được " + RES_CITY[id] + ", cần từ cấp 2." : "";
+}
+
 // one line per kind: standing + under construction, out of the cap
 export function counts(f) {
  return Object.keys(RES_CITY).filter((id) => (f.res_kinds || {})[id]).map((id) => ({ id, name: RES_CITY[id], text: ((f.res_count || {})[id] || 0) + " trên " + f.res_kinds[id].cap }));
