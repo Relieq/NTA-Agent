@@ -41,10 +41,11 @@ dựng có khung cho biết từng điều kiện đã đạt chưa.
   dự đoán thắng trong giới hạn tổn thất bạn đặt. **Thể lực chỉ trả cho rương**: hết thể lực vẫn
   mở rộng được (chỉ không có rương), nhưng agent **để dành các ô giàu** (cấp 3 trở lên) đủ cho 50 thể lực
   hồi lại hôm sau, thấy ô giàu hơn thì thay ô nghèo nhất. Khi thể lực chỉ vừa đủ cho các ô giàu đánh được, ô cấp 1–2
-  tạm chờ, nhiều nhất 6 giờ mỗi ngày. Đấu tự do không giới hạn thể lực nên không để dành. Bị đồng minh bao quanh cũng không kẹt: ô kề đất đồng minh
+  tạm chờ, nhiều nhất 6 giờ mỗi ngày. Trang Tổng quan cho biết đang để dành bao nhiêu ô, theo từng loại đất và cấp. Đấu tự do không giới hạn thể lực nên không để dành. Bị đồng minh bao quanh cũng không kẹt: ô kề đất đồng minh
   cũng đánh được (đúng luật game).
 - Mặc định mỗi đội farm đánh **riêng** khi một mình đủ thắng (dùng ít quân nhất); cả nhóm chỉ ra
-  chung khi một đội không đủ sức.
+  chung khi một đội không đủ sức. Khi đó agent chọn sẵn ô kề có hướng vào thuận lợi rồi **hội quân** ở đúng ô đó.
+- Đất trong vòng 6 ô quanh thành người chơi còn **được bảo hộ** thì agent bỏ qua, hết bảo hộ mới xét lại.
 - Tự chiêu mộ, hồi sinh, dồn lính cho đủ đội, nâng cấp lính bằng sách EXP.
 - **Nâng lính bằng đội dư:** chọn nhóm đội + chế độ. Agent đề xuất đội dư (dùng lại đội lẻ, dồn lính,
   chiêu mộ, số sách/thời gian cần); bạn xác nhận. Đội dư nâng ở thành rồi ra **ô kề** đội chính **tráo
@@ -115,23 +116,23 @@ Liên Minh; khu xếp hạng không có chợ.
 Bản đồ lãnh thổ trực tiếp: ô đã chiếm, biên giới, quân địch, vùng gợi ý xây **Cứ Điểm**
 (bấm một ô đất trống bất kỳ của bạn là agent xây, kể cả ở biên giới gần thành). Agent mở rộng kiểu bạch tuộc: vươn tới ô giàu tài nguyên trước.
 
-**⛏ Dig theo đường bạn vẽ:** bấm **✏ Vẽ đường dig**, giữ chuột trái và **kéo qua từng ô** (bắt đầu từ đất của
+**⛏ Dig theo đường bạn vẽ:** bấm **Vẽ đường dig**, giữ chuột trái và **kéo qua từng ô** (bắt đầu từ đất của
 bạn hoặc ô kề đất đồng minh; kéo ngược để xoá; Shift hoặc chuột phải để di chuyển bản đồ).
-1. **📐 Đánh giá đường:** agent chấm từng ô (địa hình, đất người khác, sát địch, ô nhóm farm đánh không nổi kèm
+1. **Đánh giá đường:** agent chấm từng ô (địa hình, đất người khác, sát địch, ô nhóm farm đánh không nổi kèm
    % tổn thất, thời gian, thể lực) và **chưa gửi lệnh nào vào game**. Bạn sửa rồi đánh giá lại tuỳ ý; các ký hiệu
-   được nhớ khi huỷ hoặc xoá bản vẽ (nút **🧹 Xoá ký hiệu** để bỏ).
-2. **✔ Xác nhận đường** → agent đề xuất chỗ đặt Cứ Điểm (~7 ô một cái) → bạn thêm/xoá → **✔ Xác nhận kế hoạch dig**.
+   được nhớ khi huỷ hoặc xoá bản vẽ (nút **Xóa … ký hiệu** để bỏ).
+2. **Xác nhận đường** → agent đề xuất chỗ đặt Cứ Điểm (~7 ô một cái) → bạn thêm/xoá → **Xác nhận kế hoạch dig**.
 3. Nhóm đội farm dig **đúng đường và đúng thứ tự đã vẽ**; gặp ô chưa đánh nổi hoặc bị chiếm thì **chờ và báo**,
    không tự đi vòng. Các đội khác vẫn farm như thường.
 
-Nút *Gợi ý đường tới đây* (bấm một ô bất kỳ) vẫn có: agent gợi ý một đường để bạn **✏ Sửa** rồi mới xác nhận.
+Nút *Gợi ý đường tới đây* (bấm một ô bất kỳ) vẫn có: agent gợi ý một đường để bạn **Sửa đường này** rồi mới xác nhận.
 Mô phỏng dùng nhóm đội farm theo thứ tự đã lưu (thẻ đánh giá ghi rõ nhóm đã dùng) và mô phỏng lại ở mỗi lần đánh giá.
 
 **🌾 Công trình tài nguyên:** ô của bạn xây được thì có ký hiệu và cấp ô (L3 = lương cấp 3, G = gỗ, Đ = đá). Bấm ô
-để xây **Nông Trại**, **Xưởng Cưa** hoặc **Mỏ Đá**. Thiếu tài nguyên thì agent để dành rồi xây; thiếu cấp Kho hay
+để xây **Nông Trại**, **Xưởng Cưa** hoặc **Mỏ Đá**; game chỉ cho xây trên đất từ cấp 2. Thiếu tài nguyên thì agent để dành rồi xây; thiếu cấp Kho hay
 Kho Lương thì agent nâng trước.
 
-**✖ Hủy xây:** hủy Cứ Điểm và công trình tài nguyên bằng cách bấm ô đang xây, hủy công trình trong thành ở trang Xây
+**Hủy xây:** hủy Cứ Điểm và công trình tài nguyên bằng cách bấm ô đang xây, hủy công trình trong thành ở trang Xây
 dựng. Agent không tự xây lại công trình trong thành bạn đã hủy cho tới khi bạn bấm **Cho nâng lại**.
 
 ### 🎁 Nhiệm vụ và phần thưởng miễn phí
@@ -171,7 +172,8 @@ Mỗi bước tự kiểm tra và hiện cách sửa nếu lỗi. Không cần c
 
 ## Chuẩn bị trước
 
-- **LDPlayer 9** (Android 9). Tải ở ldplayer.net. Chỉ cần cho lần thiết lập, xem
+- **LDPlayer 9** hoặc **LDPlayer 14**, tải ở ldplayer.net. Muốn chạy nhiều tài khoản thì dùng LDPlayer 14
+  (Android 14). Chỉ cần cho lần thiết lập, xem
   [Dùng hằng ngày](#dung-hang-ngay).
 - Game **Ninety Thousand Acres** đã cài trong LDPlayer, **đúng phiên bản app hỗ trợ**
   (xem bước 4).
@@ -258,13 +260,14 @@ Chỉ cần LDPlayer khi:
 | Trường hợp | Làm gì |
 |---|---|
 | Thiết lập lần đầu, hoặc game cập nhật | Chạy các bước ở tab Cài đặt (bước 5 trích lại dữ liệu game). |
-| **Chuỗi token bị đứt**, thường là sau khi bạn tự vào game (giả lập hay điện thoại) | Agent **tự mở LDPlayer** (qua `ldconsole`), lấy token mới, rồi tắt lại. Giả lập bạn đang tự dùng thì không bị đụng tới. Chỉ khi cách đó thất bại (ví dụ phiên Google trong app đã hết) agent mới chuyển **CRASHED**: mở LDPlayer, đăng nhập game, thoát hẳn game, chạy lại bước 7 rồi bấm Start. Tắt tính năng tự mở bằng Cài đặt → "Tự bật giả lập khi cần token" = 0. |
+| **Chuỗi token bị đứt**, thường là sau khi bạn tự vào game (giả lập hay điện thoại) | Agent **tự mở LDPlayer** (qua `ldconsole`), lấy token mới, rồi tắt lại. Giả lập bạn đang tự dùng thì không bị đụng tới. Chỉ khi cách đó thất bại (ví dụ phiên Google trong app đã hết) agent mới báo **Dừng vì lỗi**: mở LDPlayer, đăng nhập game, thoát hẳn game, chạy lại bước 7 rồi bấm **Bật**. Tắt tính năng tự mở bằng Cài đặt → "Tự bật giả lập khi cần token" = 0. |
 | **Game cập nhật** (số phiên bản mới ở trang tải game) | Không cần giả lập: Cài đặt → **Dữ liệu game** → "Cập nhật dữ liệu game" (dừng agent trước). Tool tải APK từ trang tải chính thức (kiểm md5), trích lại khoá / giao thức / bảng dữ liệu và sao lưu bản cũ. Dashboard tự kiểm tra mỗi 6 giờ. App trong giả lập là bản riêng: khi cần lấy token mà app quá cũ, tool cài đè APK bằng `adb install -r` (giữ dữ liệu và phiên đăng nhập, không bao giờ gỡ app). |
 | Bạn muốn tự chơi | Bấm **Dừng** agent trước (chỉ một phiên được đăng nhập). |
 
 ### Khởi động lại
 
 - **Khởi động lại dashboard:** agent vẫn chạy tiếp; dashboard mới tự nhận lại agent.
+- **Khởi động lại cả ứng dụng:** góc trên, **Ứng dụng → Khởi động lại ứng dụng**, rồi bấm **Bật** lại từng agent.
 - **Khởi động lại máy:** không có gì tự bật lại. Chạy `NTA-Agent.exe` rồi bấm **Bật**.
   Agent đăng nhập bằng token đã lưu.
 - Nếu agent báo **Dừng vì lỗi**, bấm **Xem lỗi** trong khung báo đỏ để xem nguyên nhân.
@@ -287,7 +290,7 @@ Chỉ cần LDPlayer khi:
 
 | Mục | Ý nghĩa |
 |---|---|
-| OpenAI API key | Tuỳ chọn. Bật bộ não chiến lược + chat. Tính phí vào tài khoản OpenAI của bạn; nút **Kiểm tra OpenAI key** thử key miễn phí. |
+| OpenAI API key | Tuỳ chọn. Bật bộ não chiến lược + chat. Tính phí vào tài khoản OpenAI của bạn; nút **Kiểm tra khóa OpenAI** thử key miễn phí. |
 | Bộ não tự chạy | Mặc định tắt: chỉ tốn phí khi bạn nhắn ở mục Ra lệnh. Bật thì agent tự gọi OpenAI vài phút một lần để viết khuyến nghị và rút bài học. |
 | Model / Giới hạn lượt gọi | Chọn model từ danh sách lấy theo tài khoản OpenAI của bạn (mặc định `gpt-4o-mini`) và số lần gọi tối đa mỗi phiên. |
 | XXTEA key | Để trống: app tự tìm khoá trong bản game của bạn. Chỉ nhập khi bước 5 báo không tìm được. |
@@ -305,7 +308,7 @@ Chạy được nhiều tài khoản từ một bảng điều khiển, dùng ch
    Play Store rồi đăng nhập tài khoản thứ hai.
 2. Trên bảng điều khiển: Cài đặt → Tài khoản → **Tìm tài khoản** → **Thêm**. Agent của tài khoản mới đang tắt; các lựa
    chọn được chép từ tài khoản 1, trừ phần chọn đội.
-3. Chọn tài khoản ở góc trên bên trái rồi bấm **Bật**. Nút **Mở game** mở game của đúng tài khoản đang xem.
+3. Chọn tài khoản ở góc trên bên trái (có hiện tên trong game và UID) rồi bấm **Bật**. Nút **Mở game** mở game của đúng tài khoản đang xem.
 
 - **Chuyển từ máy khác sang:** ở máy cũ bấm **Xuất dữ liệu**, ở máy này bấm **Nhập dữ liệu**. File không có mã đăng nhập hay
   tin nhắn. Mỗi tài khoản chỉ nên chạy agent trên một máy.
@@ -315,13 +318,13 @@ Chạy được nhiều tài khoản từ một bảng điều khiển, dùng ch
 
 ## Cập nhật
 
-- Khi có bản mới, thanh xanh **⬆ Có bản mới** hiện trên cùng. Bấm **Cập nhật**: agent dừng,
+- Khi có bản mới, thanh **Có bản mới** hiện trên cùng. Bấm **Cập nhật**: agent dừng,
   app tải bản mới (kiểm tra checksum), tự khởi động lại sau khoảng 1 phút.
 - Nếu bản mới không khởi động được, app **tự quay về** bản cũ.
 - Nếu cập nhật báo `being used by another process`: đóng cửa sổ Explorer, terminal hay trình soạn thảo đang mở
   trong thư mục NTA-Agent, bấm **Dừng** agent rồi **Cập nhật** lại (từ bản 0.2.17, trình cập nhật tự dừng các
   tiến trình của NTA-Agent còn sót và ghi rõ tệp/tiến trình đang giữ khoá vào `run\updater.log`).
-- Muốn quay về bản trước bằng tay: phần Cài đặt → **↩ Quay về bản trước**
+- Muốn quay về bản trước bằng tay: phần Cài đặt → **Quay về bản trước**
   (app giữ 2 bản gần nhất).
 - Cập nhật không đụng tới dữ liệu, key và cài đặt của bạn.
 
@@ -343,12 +346,13 @@ Mọi thứ của riêng bạn nằm ở `%LOCALAPPDATA%\NTA-Agent\`:
 | Hiện tượng | Cách xử lý |
 |---|---|
 | Trình duyệt không mở | Tự mở `http://127.0.0.1:8787`. Nếu cổng bận, app chuyển sang 8788, 8789… |
-| Nút Bật báo "Chưa hoàn tất Thiết lập" | Mở tab Cài đặt, chạy các bước còn ❌. |
-| Agent chuyển sang CRASHED | Bấm **📄 Xem lỗi**, hoặc xem `run\agent.log` và `run\errors.jsonl`. Lỗi token: xem [Dùng hằng ngày](#dung-hang-ngay). |
+| Nút Bật không bấm được | Mở tab Cài đặt, chạy các bước còn ❌. |
+| Agent báo **Dừng vì lỗi** | Bấm **Xem lỗi**, hoặc xem `run\agent.log` và `run\errors.jsonl`. Lỗi token: xem [Dùng hằng ngày](#dung-hang-ngay). |
 | Game trong giả lập bị đăng xuất | Bình thường: agent và game dùng chung một phiên. |
 | Đổi tên đội chưa thấy tác dụng | Game chỉ cho đổi tên khi đội rảnh; agent tự thử lại khi đội về. |
 | Cập nhật báo "being used by another process" | Đóng Explorer/terminal đang mở trong thư mục NTA-Agent, **Dừng** agent rồi thử lại; xem `run\updater.log`. |
 | Lãnh thổ không mở rộng thêm | Thể lực về 0 **không** chặn mở rộng. Thường là mọi ô kề đều vượt giới hạn tổn thất bạn đặt, hoặc các đội đang bận/đang nâng cấp; xem tab Cố vấn và nhật ký. |
+| Hết thể lực, agent không đánh ô giàu | Bình thường: các ô đó được để dành tới khi thể lực hồi (50 mỗi ngày, lúc 6 giờ giờ máy chủ, tức 5 giờ sáng Việt Nam). |
 | Tráo lính báo hai đội không ở cùng ô / không có đội tên đó | Nêu đúng tên đội như trong danh sách; hai đội khác ô thì agent tự gọi tới điểm gặp (cần danh sách đất đã quét). |
 | Bước 5 báo "không tìm được khoá" | Game có thể đã đổi cách lưu khoá: báo người chia sẻ app, hoặc nhập XXTEA key thủ công ở Cài đặt. |
 
