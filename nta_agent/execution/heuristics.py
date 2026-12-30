@@ -703,7 +703,8 @@ class OccupyCell:
     _full_want: object = None              # (cell, since): only the full group takes it cleanly
     _full_rest: dict = field(default_factory=dict)  # cell -> no new wait for it before
     _group_order: dict = field(default_factory=dict)  # cell -> army uids, the order that won it
-    _group_eval: dict = field(default_factory=dict)  # (cell, roster) -> (verdict, at)
+    _group_eval: dict = field(default_factory=dict)  # (cell, roster, stages) -> (verdict, at)
+    _group_stage: dict = field(default_factory=dict)  # cell -> where the group won it from
     ally_frontier_max: int = 40    # cells touching ally land probed per sweep (one request each)
     dig_hard_sink: object = None   # callable(cell): the dig group can't win it now
     dig_live_source: object = None  # callable -> bool: a dig is on (reserve its group)
@@ -1203,8 +1204,10 @@ class OccupyCell:
             if any(busy(a) for a in members):
                 return None  # part of the group is busy: wait for it
             spots = {int(a.get("index", 0) or 0) for a in members}
-            if len(spots) > 1:
+            stage = None
+            if len(spots) > 1 or self._group_stage.get(int(cell), min(spots)) not in spots:
                 stage = self._dig_stage(cell, members, all_armies)
+            if stage is not None and spots != {stage}:
                 away = [a for a in members if int(a.get("index", 0) or 0) != stage]
                 self._rally = (away, stage, cell)
                 self._pending = None
@@ -1353,20 +1356,30 @@ class OccupyCell:
         return [a for a in (all_armies or []) if str(a.get("uid")) in grp
                 and (a.get("pawns") or []) and str(a.get("uid")) not in excluded]
 
-    def _whole_group_wins(self, cand, members, predict, max_loss) -> bool:
-        """The whole group, healed and standing together, takes ``cand`` within max_loss."""
+    def _whole_group_wins(self, cand, members, predict, max_loss, all_armies=None) -> bool:
+        """The whole group, healed and standing together, takes ``cand`` within max_loss.
+
+        Judged from each cell it could gather on, and the one that works is kept for the
+        gathering: the side it enters from decides who is hit first (live 2026-12-30: a lv5
+        cell clean from the west was gathered for in the north, where it costs 2.2%, so
+        five armies walked 20 minutes and gave up)."""
         import time as _time
 
         from nta_agent.execution.advisor import Plan
         from nta_agent.execution.occupy_planner import full_hp_pawns
         from nta_agent.execution.order_strategies import colocated_orders, lineup_orders
         roster = tuple(sorted((str(a.get("uid")), len(a.get("pawns") or [])) for a in members))
-        key = (int(cand.index), roster)
+        cell = int(cand.index)
+        spots = {int(a.get("index", 0) or 0) for a in members}
+        stages = self._stages(cell, members, all_armies)
+        if len(spots) == 1:                   # together already: from right here first
+            stages = [*spots, *(s for s in stages if s not in spots)]
+        stages = stages or [self._dig_stage(cell, members, all_armies)]
+        key = (cell, roster, tuple(sorted(stages)))
         hit = self._group_eval.get(key)
         if hit is not None and _time.time() - hit[1] < 1800:
             return hit[0]
-        healed = [{**a, "index": int(cand.index), "pawns": full_hp_pawns(a.get("pawns") or [])}
-                  for a in members]
+        fit = [{**a, "pawns": full_hp_pawns(a.get("pawns") or [])} for a in members]
         order = "auto"
         if self.profile is not None:
             order = (self.profile.occupy.get("policy") or {}).get("order") or "auto"
@@ -1387,12 +1400,20 @@ class OccupyCell:
             wins = True
             if pr.loss_percent > max_loss:
                 return False
-            self._group_order[int(cand.index)] = tuple(str(a.get("uid")) for a in armies)
+            self._group_order[cell] = tuple(str(a.get("uid")) for a in armies)
+            self._group_stage[cell] = int(armies[0]["index"])
             return True
-        ok = any(clean(label, armies) for label, armies in colocated_orders(healed, order)
-                 if len(armies) >= len(members))
-        if not ok and wins:       # taken, but with losses: another line-up may lose nobody
-            ok = any(clean(label, armies) for label, armies in lineup_orders(healed, order))
+        self._group_stage.pop(cell, None)
+        # the usual orders from every side, then (taken, but with losses) other line-ups
+        for orders in (colocated_orders, lineup_orders):
+            for stage in stages:
+                healed = [{**a, "index": stage} for a in fit]
+                ok = any(clean(label, armies) for label, armies in orders(healed, order)
+                         if len(armies) >= len(members))
+                if ok or not wins:       # lost outright: another side does not turn that
+                    break
+            if ok or not wins:
+                break
         self._group_eval[key] = (ok, _time.time())
         return ok
 
@@ -1479,7 +1500,7 @@ class OccupyCell:
                 if checked >= self.group_strike_top:
                     break
                 checked += 1
-                if self._whole_group_wins(c, members, predict, max_loss):
+                if self._whole_group_wins(c, members, predict, max_loss, all_armies):
                     self._group_lock = {str(a.get("uid")) for a in members}
                     self._group_target = (int(c.index), now)
                     self._full_want = None
@@ -1494,7 +1515,8 @@ class OccupyCell:
                 if self._full_want is None and self._full_rest.get(int(c.index), 0) <= now:
                     away = [a for a in all_armies if str(a.get("uid")) in grp - here
                             and (a.get("pawns") or []) and self._leveling_or_trip(a)]
-                    if away and self._whole_group_wins(c, members + away, predict, max_loss):
+                    if away and self._whole_group_wins(c, members + away, predict, max_loss,
+                                                       all_armies):
                         self._full_want = (int(c.index), now)
                         say("full_group_wait", int(c.index), lv=self._land_lv(c),
                             armies=[a.get("name") or a.get("uid") for a in away],
@@ -1658,6 +1680,8 @@ class OccupyCell:
                         self._group_target_v = (int(v[0]), float(v[1]))
                         if len(v) > 2 and v[2]:
                             self._group_lock = {str(u) for u in v[2]}
+                        if len(v) > 3 and v[3] is not None:
+                            self._group_stage[int(v[0])] = int(v[3])
                 except Exception:
                     pass
         return self._group_target_v
@@ -1672,7 +1696,9 @@ class OccupyCell:
             try:
                 import json
                 Path(self.group_state_path).write_text(
-                    json.dumps([*value, sorted(self._group_lock or ())] if value else None), encoding="utf-8")
+                    json.dumps([*value, sorted(self._group_lock or ()),
+                                self._group_stage.get(int(value[0]))] if value else None),
+                    encoding="utf-8")
             except Exception:
                 pass
 
@@ -1715,8 +1741,21 @@ class OccupyCell:
         return out
 
     def _dig_stage(self, cell: int, members, all_armies=None) -> int:
-        """Where to gather the dig group: the owned 4-neighbour of ``cell`` nearest
-        the members (they attack from there), else where most of them stand.
+        """Where to gather the dig group: the cell a group strike was judged from, else the
+        nearest of ``_stages``, else where most of them stand."""
+        idxs = [int(a.get("index", 0) or 0) for a in members]
+        stages = self._stages(cell, members, all_armies)
+        want = self._group_stage.get(int(cell))
+        if want is not None and (want in stages or want in idxs):
+            return want
+        if stages:
+            return stages[0]
+        from collections import Counter
+        return Counter(idxs).most_common(1)[0][0]
+
+    def _stages(self, cell: int, members, all_armies=None) -> list[int]:
+        """The owned 4-neighbours of ``cell`` the group can gather on and attack from,
+        nearest to the members first.
 
         A cell holds at most 5 armies, those on their way there included (engine
         isAreaFullArmyAndAddTimesByMove -> 500081). A neighbour other armies already
@@ -1744,10 +1783,7 @@ class OccupyCell:
         open_ = [n for n in nbrs if self._stage_block.get(n, 0) <= now]
         roomy = [n for n in open_ if others.get(n, 0) + len(members) <= 5]
         pick = roomy or open_ or nbrs
-        if pick:
-            return min(pick, key=lambda n: (sum(self._dist(i, n) for i in idxs), n))
-        from collections import Counter
-        return Counter(idxs).most_common(1)[0][0]
+        return sorted(pick, key=lambda n: (sum(self._dist(i, n) for i in idxs), n))
 
     def _heal_diversion(self, cands, predict, idle_grp, state):
         """Route a wounded army to heal when its wounds tip its nearest target from

@@ -477,3 +477,54 @@ def test_the_wait_for_the_whole_group_ends():
     r._group_skip.clear()
     sweep()
     assert r.leveling_hold() == set()                                    # not again right away
+
+
+def _clean_from(side):
+    """The whole group takes RICH from anywhere, but loses nobody only from ``side``."""
+    def predict(plan):
+        if plan.target != RICH:
+            return SimpleNamespace(win=True, loss_percent=0.0, pawn_survival=[])
+        won = len(plan.armies) == 3
+        clean = won and {a["index"] for a in plan.armies} == {side}
+        return SimpleNamespace(win=won, loss_percent=0.0 if clean else 2.2 if won else 100.0,
+                               pawn_survival=[])
+    return predict
+
+
+def test_the_group_gathers_on_the_side_the_cell_was_judged_from():
+    # live 2026-12-30: judged clean, gathered on the nearest side, where it costs 2.2%
+    near, far = RICH - 1, RICH + W
+    r = _rule([])
+    r.territory_source = lambda: ({near, far}, [])
+    armies = [_army("g1", RICH - 2), _army("g2", RICH - 3), _army("g3", RICH - 4)]
+    out = r._group_strike(_cands(), _plans_for(armies), _clean_from(far), Acts(armies), STATE, set())
+    assert out == "gather" and r._rally[1] == far
+    there = [_army(u, far) for u in GROUP]
+    out = r._group_strike(_cands(), _plans_for(there), _clean_from(far), Acts(there), STATE, set())
+    assert isinstance(out, Plan) and out.target == RICH
+
+
+def test_a_group_standing_on_the_wrong_side_steps_over():
+    near, far = RICH - 1, RICH + W
+    r = _rule([])
+    r.territory_source = lambda: ({near, far}, [])
+    armies = [_army(u, near) for u in GROUP]
+    out = r._group_strike(_cands(), _plans_for(armies), _clean_from(far), Acts(armies), STATE, set())
+    assert out == "gather" and r._rally[1] == far and len(r._rally[0]) == 3
+
+
+def test_a_cell_clean_from_no_side_we_hold_is_not_locked():
+    r = _rule([])
+    r.territory_source = lambda: ({RICH - 1}, [])
+    armies = [_army("g1", RICH - 2), _army("g2", RICH - 3), _army("g3", RICH - 4)]
+    out = r._group_strike(_cands(), _plans_for(armies), _clean_from(RICH + W), Acts(armies),
+                          STATE, set())
+    assert out is None and r._group_target is None
+
+
+def test_the_side_survives_a_restart(tmp_path):
+    r, again = _rule([]), _rule([])
+    r.group_state_path = again.group_state_path = tmp_path / "g.json"
+    r._group_stage[RICH] = RICH + W
+    r._group_target = (RICH, 123.0)
+    assert again._group_target == (RICH, 123.0) and again._group_stage == {RICH: RICH + W}
